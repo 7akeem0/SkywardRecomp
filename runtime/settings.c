@@ -54,7 +54,11 @@ Settings g_settings = {
     .controller_light = true,
     .menu_confirm = MENU_CONFIRM_CONTROLLER,
     .show_fps = false,
+#ifdef __APPLE__
+    .vsync = true,
+#else
     .vsync = false,
+#endif
     .fullscreen_monitor = 0,
     .anti_lag = true,
     .latency = LATENCY_ANTI_LAG,  // (the anti_lag default: Anti-Lag 2 on, Reflex never by default)

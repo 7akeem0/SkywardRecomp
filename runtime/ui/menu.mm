@@ -458,15 +458,21 @@ static void tab_display(void) {
 #ifndef __APPLE__
     opt_restart_next();
 #endif
-    if (opt_toggle("V-Sync", &g_settings.vsync, false,
+    {
+        bool vsync = __atomic_load_n(&g_settings.vsync, __ATOMIC_RELAXED);
 #ifdef __APPLE__
-                   "On: the picture waits for the display (no tearing). Off: lower latency, may tear."
+        const bool vsync_def = true;
+        const char *vsync_desc = "On: the picture waits for the display (no tearing). Off: lower latency, may tear.";
 #else
-                   "On: the picture waits for the display (no tearing). Off: as fast as the display allows. "
-                   "Applies on the next launch."
+        const bool vsync_def = false;
+        const char *vsync_desc = "On: the picture waits for the display (no tearing). Off: as fast as the display allows. "
+                                 "Applies on the next launch.";
 #endif
-                   ))
-        settings_save();
+        if (opt_toggle("V-Sync", &vsync, vsync_def, vsync_desc)) {
+            __atomic_store_n(&g_settings.vsync, vsync, __ATOMIC_RELAXED);
+            settings_save();
+        }
+    }
 #ifndef __APPLE__
     opt_restart_next();
     if (opt_toggle("AMD Anti-Lag 2", &g_settings.anti_lag, false,

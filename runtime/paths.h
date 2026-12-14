@@ -76,7 +76,7 @@ unsigned long long rt_game_files_size(const char *game_dir);
 unsigned long long rt_tree_size(const char *path);
 
 typedef struct SDL_Window SDL_Window;
-void rt_window_icon(SDL_Window *w);  // the shipped icon.png, if any
+void rt_window_icon(SDL_Window *w);  // the shipped icon.png, if any (no-op on macOS, where the .app bundle owns the Dock icon)
 
 #ifdef __cplusplus
 }

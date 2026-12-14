@@ -1119,17 +1119,14 @@ static id<MTLTexture> motion_run(id<MTLCommandBuffer> cb, id<MTLTexture> color, 
 
 static id<MTLTexture> metalfx_temporal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> color, const MtlMotionCap *cap,
                                               float fx, float fy, double ow_d, double oh_d) {
-    bool is_aa = gpu_caps_selected_is(GPU_ENGINE_METALFX_AA);
-    bool is_dyn_t = gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) && g_settings.res_mode == RES_DYNAMIC;
-    if (!metalfx_temporal_available() || (!gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) && !is_aa)) return nil;
-    if (!cap || !cap->valid || !cap->depth_tex) return nil;
+    if (!metalfx_temporal_available() || !cap || !cap->valid || !cap->temporal_mode || !cap->depth_tex) return nil;
     if (cap->depth_tex.width != color.width || cap->depth_tex.height != color.height) return nil;
     NSUInteger cw = MAX((NSUInteger)lround(color.width * fx), (NSUInteger)1);
     NSUInteger ch = MAX((NSUInteger)lround(color.height * fy), (NSUInteger)1);
     if (cw > color.width) cw = color.width;
     if (ch > color.height) ch = color.height;
     NSUInteger ow = (NSUInteger)lround(ow_d), oh = (NSUInteger)lround(oh_d);
-    if (is_aa || is_dyn_t) {
+    if (cap->temporal_mode == 2) {
         if (ow < cw) ow = cw;
         if (oh < ch) oh = ch;
     } else if (ow <= cw + 1 && oh <= ch + 1) {
@@ -1141,7 +1138,7 @@ static id<MTLTexture> metalfx_temporal_encode(id<MTLCommandBuffer> cb, id<MTLTex
     BOOL reset = NO;
     id<MTLTexture> mot = motion_run(cb, color, cap, color.width, color.height, cw, ch, &reset);
     if (!mot) return nil;
-    if (!g_tfx || g_tfx_iw != color.width || g_tfx_ih != color.height || g_tfx_ow != ow || g_tfx_oh != oh ||
+    if (!g_tfx || !g_tfx_out || g_tfx_iw != color.width || g_tfx_ih != color.height || g_tfx_ow != ow || g_tfx_oh != oh ||
         g_tfx_cfmt != color.pixelFormat || g_tfx_dfmt != cap->depth_tex.pixelFormat) {
         MTLFXTemporalScalerDescriptor *d = [MTLFXTemporalScalerDescriptor new];
         d.inputWidth = color.width; d.inputHeight = color.height;
@@ -1162,13 +1159,15 @@ static id<MTLTexture> metalfx_temporal_encode(id<MTLCommandBuffer> cb, id<MTLTex
         MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:color.pixelFormat width:ow height:oh mipmapped:NO];
         td.usage = g_tfx ? g_tfx.outputTextureUsage | MTLTextureUsageShaderRead : MTLTextureUsageShaderRead;
         td.storageMode = MTLStorageModePrivate;
-        g_tfx_out = [dev newTextureWithDescriptor:td];
-        g_tfx_iw = color.width; g_tfx_ih = color.height; g_tfx_ow = ow; g_tfx_oh = oh;
-        g_tfx_cfmt = color.pixelFormat; g_tfx_dfmt = cap->depth_tex.pixelFormat;
+        g_tfx_out = g_tfx ? [dev newTextureWithDescriptor:td] : nil;
+        if (g_tfx && g_tfx_out) {
+            g_tfx_iw = color.width; g_tfx_ih = color.height; g_tfx_ow = ow; g_tfx_oh = oh;
+            g_tfx_cfmt = color.pixelFormat; g_tfx_dfmt = cap->depth_tex.pixelFormat;
+        }
         reset = YES;
         LOG("[metalfx-temporal] %lux%lu (content %lux%lu) -> %lux%lu (%s)\n", (unsigned long)color.width,
             (unsigned long)color.height, (unsigned long)cw, (unsigned long)ch, (unsigned long)ow, (unsigned long)oh,
-            g_tfx ? "ok" : "FAILED");
+            (g_tfx && g_tfx_out) ? "ok" : "FAILED");
     }
     if (!g_tfx || !g_tfx_out) return nil;
     g_tfx.colorTexture = color;
@@ -1186,6 +1185,12 @@ static id<MTLTexture> metalfx_temporal_encode(id<MTLCommandBuffer> cb, id<MTLTex
     g_tfx.reset = reset;
     [g_tfx encodeToCommandBuffer:cb];
     return g_tfx_out;
+}
+
+static uint32_t g_tfx_disp_w, g_tfx_disp_h;
+void metalfx_temporal_output_size(uint32_t *w, uint32_t *h) {
+    if (w) *w = __atomic_load_n(&g_tfx_disp_w, __ATOMIC_RELAXED);
+    if (h) *h = __atomic_load_n(&g_tfx_disp_h, __ATOMIC_RELAXED);
 }
 
 // MetalFX spatial upscaling (Video tab "Upscaler" = MetalFX). metalfx_upscale() decides (and sets up the scaler for
@@ -1536,7 +1541,7 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
                                    (unsigned long long)(nd / 1000000), drawable ? "" : ", none (timed out)", (unsigned long long)frame,
                                    __atomic_load_n(&g_presents_inflight, __ATOMIC_RELAXED));
         }
-        if (!drawable) return;  // (timed out: this frame isn't shown; the window keeps the last one)
+        if (!drawable) { renderer_motion_take(NULL); g_mot_has_prev = false; return; }  // (timed out: discard stale motion)
         __atomic_add_fetch(&g_presents_inflight, 1, __ATOMIC_RELAXED);
         id<MTLCommandBuffer> cb = [queue commandBuffer];
         MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -1578,6 +1583,8 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         widescreen_present_crop(frame, shape, crop, &vx, &vy, &vw, &vh);
         output_window_crop(t->present_crop, t->width, t->height, crop);
         temporal_note_output((uint32_t)lround(vw / crop[2]));
+        __atomic_store_n(&g_tfx_disp_w, (uint32_t)lround(vw / crop[2]), __ATOMIC_RELAXED);
+        __atomic_store_n(&g_tfx_disp_h, (uint32_t)lround(vh / crop[3]), __ATOMIC_RELAXED);
         widescreen_set_factor((float)shape);
         output_scale_log((unsigned long long)frame, dw, dh, &os);  // (diagnostics: [scale] on a change)
         extern void renderer_set_alloc_scale(float ax, float ay);
@@ -1594,13 +1601,8 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
             // since temporal upscaling does its own sub-pixel AA and SMAA blurs away the jitter phase)
             MtlMotionCap mcap = {0};
             bool has_mot = renderer_motion_take(&mcap);
-            if (!has_mot) g_mot_has_prev = false;
             double up_ow = vw / crop[2], up_oh = vh / crop[3];
-            bool want_aa = gpu_caps_selected_is(GPU_ENGINE_METALFX_AA) ||
-                           (gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) && g_settings.res_mode == RES_DYNAMIC);
-            bool want_upscale = gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) &&
-                                (lround(up_ow) > src.width * fx + 1 || lround(up_oh) > src.height * fy + 1);
-            bool use_temporal = has_mot && metalfx_temporal_available() && (want_aa || want_upscale);
+            bool use_temporal = has_mot && mcap.temporal_mode != 0 && metalfx_temporal_available();
             if (g_settings.antialias == AA_SMAA && !use_temporal) {
                 [enc endEncoding];
                 src = smaa_encode(cb, src, fx, fy);
@@ -1612,10 +1614,12 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
             }
             // MetalFX (Video tab "Upscaler"): prefer Temporal on 3D frames (camera motion + depth), fall back to Spatial on 2D/UI.
             id<MTLTexture> up = nil;
+            bool did_temporal = false;
             if (use_temporal) {
                 [enc endEncoding];
                 up = metalfx_temporal_encode(cb, src, &mcap, fx, fy, up_ow, up_oh);
-                if (!up && metalfx_upscale(cb, src, fx, fy, up_ow, up_oh))
+                if (up) did_temporal = true;
+                else if (metalfx_upscale(cb, src, fx, fy, up_ow, up_oh))
                     up = metalfx_encode(cb, src, fx, fy);
                 MTLRenderPassDescriptor *rp2 = [MTLRenderPassDescriptor renderPassDescriptor];
                 rp2.colorAttachments[0].texture = drawable.texture;
@@ -1636,6 +1640,7 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
                     src = up;
                 }
             }
+            if (!did_temporal) g_mot_has_prev = false;
             memcpy(g_shot_crop, crop, sizeof crop);  // (shots of the game image: the presented crop, of the content part)
             if (!up) { crop[0] *= fx; crop[1] *= fy; crop[2] *= fx; crop[3] *= fy; }  // (sampled directly: the content part)
             float flip = renderer_origin_lower_left() ? 1.0f : 0.0f;

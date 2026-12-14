@@ -99,7 +99,11 @@ const char *gpu_caps_key(GpuEngine id) {
 const char *gpu_caps_reason_text(GpuWhy why) {
     switch (why) {
     case GPU_WHY_OK:              return "available";
+#ifdef __APPLE__
+    case GPU_WHY_SWITCH_OFF:      return "turned off by the LARECOMP_MTL_TEMPORAL switch";
+#else
     case GPU_WHY_SWITCH_OFF:      return "turned off by the LARECOMP_VK_* switch";
+#endif
     case GPU_WHY_NO_RUNTIME:      return "the engine's runtime files were not found beside the game";
     case GPU_WHY_NOT_BUILT:       return "this build does not include the engine";
     case GPU_WHY_NEEDS_GPU:       return "the GPU does not support the engine";

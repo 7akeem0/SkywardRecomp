@@ -20,10 +20,12 @@ typedef struct {
     bool depth_reversed;
     bool flip_y;
     bool valid;
+    uint8_t temporal_mode;  // 0 = off, 1 = temporal upscale, 2 = native AA / dynamic temporal (per-frame snapshot)
     NvnTexture *depth;
     id<MTLTexture> depth_tex;
 } MtlMotionCap;
 bool renderer_motion_take(MtlMotionCap *out);
+void metalfx_temporal_output_size(uint32_t *w, uint32_t *h);
 #endif
 #include <SDL3/SDL_events.h>
 

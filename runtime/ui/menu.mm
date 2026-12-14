@@ -407,13 +407,16 @@ static void tab_display(void) {
         int cur = 3;  // Custom
         if (g_settings.fps_target == FPS_AUTO) {
             if (g_settings.res_mode == RES_Q75 && gpu_caps_selected_is(GPU_ENGINE_METALFX) &&
-                g_settings.antialias == AA_OFF && g_settings.shadow_quality == SHADOW_DEFAULT && g_settings.ao_quality == AO_SWITCH)
+                g_settings.antialias == AA_OFF && g_settings.shadow_quality == SHADOW_DEFAULT &&
+                g_settings.ao_quality == AO_SWITCH && g_settings.anisotropy == 4)
                 cur = GPU_TIER_LOW;
             else if (g_settings.res_mode == RES_DYNAMIC && gpu_caps_selected_is(has_t ? GPU_ENGINE_METALFX_TEMPORAL : GPU_ENGINE_METALFX) &&
-                     g_settings.antialias == (has_t ? AA_OFF : AA_SMAA) && g_settings.shadow_quality == SHADOW_DEFAULT && g_settings.ao_quality == AO_SWITCH)
+                     g_settings.antialias == (has_t ? AA_OFF : AA_SMAA) && g_settings.shadow_quality == SHADOW_DEFAULT &&
+                     g_settings.ao_quality == AO_SWITCH && g_settings.anisotropy == 8)
                 cur = GPU_TIER_MID;
             else if (g_settings.res_mode == RES_MATCH && gpu_caps_selected_is(has_t ? GPU_ENGINE_METALFX_AA : GPU_ENGINE_METALFX) &&
-                     g_settings.antialias == (has_t ? AA_OFF : AA_SMAA) && g_settings.shadow_quality == SHADOW_HIGH && g_settings.ao_quality == AO_HIGH)
+                     g_settings.antialias == (has_t ? AA_OFF : AA_SMAA) && g_settings.shadow_quality == SHADOW_HIGH &&
+                     g_settings.ao_quality == AO_HIGH && g_settings.anisotropy == 16)
                 cur = GPU_TIER_HIGH;
         }
         static const char *presets[] = {"Low", "Medium", "High", "Custom"};
@@ -654,6 +657,7 @@ static void tab_display(void) {
         if (opt_toggle("MetalFX Native AA", &on, false, d)) {
             g_settings.upscaler = on ? UPSCALE_METALFX_AA : UPSCALE_SHARP;
             g_settings.upscaler_auto = false;
+            if (on) { g_settings.res_mode = RES_MATCH; g_settings.res_auto = false; }
         }
     }
 #else

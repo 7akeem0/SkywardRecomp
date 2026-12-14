@@ -26,7 +26,7 @@ extern uint64_t renderer_exec_frame(void);
 static MtlMotionCap g_mot_cap;
 bool renderer_motion_take(MtlMotionCap *out) {
     if (!g_mot_cap.valid) return false;
-    *out = g_mot_cap;
+    if (out) *out = g_mot_cap;
     g_mot_cap.valid = false;
     g_mot_cap.depth_tex = nil;
     g_mot_cap.depth = NULL;
@@ -2462,17 +2462,35 @@ static bool is_scene_camera_ubo(const float *u, uint64_t size) {
            fabsf(u[0]) > 0.1f && fabsf(u[5]) > 0.1f;
 }
 
+static int temporal_frame_mode(void) {
+    static uint64_t snap_frame = UINT64_MAX;
+    static int snap_mode = 0;
+    uint64_t f = renderer_exec_frame();
+    if (f != snap_frame) {
+        snap_frame = f;
+        if (!metalfx_temporal_available()) snap_mode = 0;
+        else if (gpu_caps_selected_is(GPU_ENGINE_METALFX_AA)) snap_mode = 2;
+        else if (gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL))
+            snap_mode = (g_settings.res_mode == RES_DYNAMIC) ? 2 : 1;
+        else snap_mode = 0;
+    }
+    return snap_mode;
+}
+
 static bool temporal_jitter_active(uint32_t *rw_out, uint32_t *rh_out, float *jx_out, float *jy_out) {
-    bool is_aa = gpu_caps_selected_is(GPU_ENGINE_METALFX_AA);
-    bool is_dyn_t = gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) && g_settings.res_mode == RES_DYNAMIC;
-    if (!metalfx_temporal_available() || (!gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) && !is_aa)) return false;
+    int mode = temporal_frame_mode();
+    if (!mode) return false;
     if (!st.ds[0] || !st.rt.depth || !st.rt.ncolor || !st.rt.color[0]) return false;
     if (st.rt.depth->width < 640 || st.rt.depth->height < 360) return false;
+    // st.rt.depth->width/height are guest dimensions; pass_sx/sy are the active render scale (not allocation scale).
     uint32_t rw = (uint32_t)lroundf(st.rt.depth->width * pass_sx);
     uint32_t rh = (uint32_t)lroundf(st.rt.depth->height * pass_sy);
-    uint32_t dw = temporal_output_width();
-    // Stay slightly under MetalFX's 3.0x limit (2.95x) so rounding never mismatches height vs width at 33%.
-    if (!rw || !rh || dw * 100 > rw * 295 || (!is_aa && !is_dyn_t && dw <= rw)) return false;
+    uint32_t dw = 0, dh = 0;
+    metalfx_temporal_output_size(&dw, &dh);
+    if (!dw) dw = temporal_output_width();
+    // Stay slightly under MetalFX's 3.0x limit (2.95x) on both axes so jitter and scaler always agree.
+    if (!rw || !rh || dw * 100 > rw * 295 || (dh && dh * 100 > rh * 295) ||
+        (mode == 1 && dw <= rw + 1 && (!dh || dh <= rh + 1))) return false;
     uint32_t phases = temporal_phase_count(rw, dw > rw ? dw : rw);
     temporal_jitter(renderer_exec_frame(), phases, jx_out, jy_out);
     *rw_out = rw;
@@ -3378,8 +3396,13 @@ static void draw(CmdRec *r, bool indexed) {
         g_mot_cap.flip_y = vkey.flip_y;
         uint32_t rw = 0, rh = 0;
         float jx = 0.0f, jy = 0.0f;
-        if (temporal_jitter_active(&rw, &rh, &jx, &jy)) { g_mot_cap.jx = jx; g_mot_cap.jy = jy; }
-        else { g_mot_cap.jx = 0.0f; g_mot_cap.jy = 0.0f; }
+        if (temporal_jitter_active(&rw, &rh, &jx, &jy)) {
+            g_mot_cap.jx = jx; g_mot_cap.jy = jy;
+            g_mot_cap.temporal_mode = (uint8_t)temporal_frame_mode();
+        } else {
+            g_mot_cap.jx = 0.0f; g_mot_cap.jy = 0.0f;
+            g_mot_cap.temporal_mode = 0;
+        }
         g_mot_cap.depth = st.rt.depth;
         g_mot_cap.depth_tex = view_texture(st.rt.depth, &st.rt.dview, st.rt.has_dview, true, nil);
         g_mot_cap.valid = g_mot_cap.depth_tex != nil;

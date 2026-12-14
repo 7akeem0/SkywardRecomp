@@ -21,11 +21,13 @@ typedef enum {
     GPU_ENGINE_DLSS = UPSCALE_DLSS,
     GPU_ENGINE_DLAA = UPSCALE_DLAA,
     GPU_ENGINE_FSR_AA = UPSCALE_FSR_AA,
-    GPU_ENGINE_FSR_FI = 7,     // planned: FSR 3.1 frame interpolation (Longshot's port)
-    GPU_ENGINE_DLSS_G = 8,     // planned: DLSS frame generation / MFG
-    GPU_ENGINE_ANTI_LAG2 = 9,  // planned: AMD Radeon Anti-Lag 2
-    GPU_ENGINE_REFLEX = 10,    // planned: NVIDIA Reflex
-    GPU_ENGINE_COUNT = 11
+    GPU_ENGINE_METALFX_TEMPORAL = UPSCALE_METALFX_TEMPORAL,  // macOS only
+    GPU_ENGINE_METALFX_AA = UPSCALE_METALFX_AA,              // macOS only: 1:1 Native AA
+    GPU_ENGINE_FSR_FI = 9,     // planned: FSR 3.1 frame interpolation (Longshot's port)
+    GPU_ENGINE_DLSS_G = 10,    // planned: DLSS frame generation / MFG
+    GPU_ENGINE_ANTI_LAG2 = 11, // planned: AMD Radeon Anti-Lag 2
+    GPU_ENGINE_REFLEX = 12,    // planned: NVIDIA Reflex
+    GPU_ENGINE_COUNT = 13
 } GpuEngine;
 
 // Why an engine cannot run, mirroring fsr_why / dlss_why: one enum, one switch of short player-facing texts. GPU_WHY_OK
@@ -56,6 +58,7 @@ typedef enum {
     GPU_PATH_FSR1,            // exec.c's spatial FSR 1 passes
     GPU_PATH_AMD_TEMPORAL,    // fsr.c's engine: FSR 3.1 / 4 and FSR Native AA
     GPU_PATH_NVIDIA_TEMPORAL, // dlss.c's NGX engine: DLSS and DLAA
+    GPU_PATH_METAL_TEMPORAL,  // metal.m's MTLFXTemporalScaler
 } GpuPath;
 
 typedef struct {

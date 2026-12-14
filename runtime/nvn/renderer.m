@@ -17,6 +17,21 @@
 #include "pace.h"
 #include "shader_prep.h"
 #include "slowframe.h"
+#include "temporal.h"
+#include "gpu_caps.h"
+
+extern bool metalfx_temporal_available(void);
+extern uint64_t renderer_exec_frame(void);
+
+static MtlMotionCap g_mot_cap;
+bool renderer_motion_take(MtlMotionCap *out) {
+    if (!g_mot_cap.valid) return false;
+    *out = g_mot_cap;
+    g_mot_cap.valid = false;
+    g_mot_cap.depth_tex = nil;
+    g_mot_cap.depth = NULL;
+    return true;
+}
 
 static id<MTLDevice> dev;
 static id<MTLCommandBuffer> cmdbuf;
@@ -2440,6 +2455,31 @@ static uint64_t snap_storage(uint64_t addr, uint64_t size, bool cs_slot) {
     }
 }
 
+// Skyward Sword HD 3D scene UBO (v0, 864 B): row-major perspective Proj at [0..15] (row 3 = {0,0,-1,0})
+// and orthonormal 3x4 camera View at [16..27].
+static bool is_scene_camera_ubo(const float *u, uint64_t size) {
+    return size == 864 && u[12] == 0.0f && u[13] == 0.0f && u[14] == -1.0f && u[15] == 0.0f &&
+           fabsf(u[0]) > 0.1f && fabsf(u[5]) > 0.1f;
+}
+
+static bool temporal_jitter_active(uint32_t *rw_out, uint32_t *rh_out, float *jx_out, float *jy_out) {
+    bool is_aa = gpu_caps_selected_is(GPU_ENGINE_METALFX_AA);
+    bool is_dyn_t = gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) && g_settings.res_mode == RES_DYNAMIC;
+    if (!metalfx_temporal_available() || (!gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) && !is_aa)) return false;
+    if (!st.ds[0] || !st.rt.depth || !st.rt.ncolor || !st.rt.color[0]) return false;
+    if (st.rt.depth->width < 640 || st.rt.depth->height < 360) return false;
+    uint32_t rw = (uint32_t)lroundf(st.rt.depth->width * pass_sx);
+    uint32_t rh = (uint32_t)lroundf(st.rt.depth->height * pass_sy);
+    uint32_t dw = temporal_output_width();
+    // Stay slightly under MetalFX's 3.0x limit (2.95x) so rounding never mismatches height vs width at 33%.
+    if (!rw || !rh || dw * 100 > rw * 295 || (!is_aa && !is_dyn_t && dw <= rw)) return false;
+    uint32_t phases = temporal_phase_count(rw, dw > rw ? dw : rw);
+    temporal_jitter(renderer_exec_frame(), phases, jx_out, jy_out);
+    *rw_out = rw;
+    *rh_out = rh;
+    return true;
+}
+
 static void bind_cbufs(int stage, ShaderInfo *si) {
     for (int k = 0; k < 18; k++) {
         if (!(si->cbuf_mask & (1u << k))) continue;
@@ -2484,7 +2524,29 @@ static void bind_cbufs(int stage, ShaderInfo *si) {
         if ((si->cbuf_dynamic & (1u << k)) && r.size) size = r.size > 0x10000 ? 0x10000 : r.size;  // indexed: whole buffer
         if (size > r.size && r.size) size = r.size;
         if (size < 16) size = 16;
-        uint64_t off = ring_alloc((void *)(uintptr_t)r.addr, size);  // snapshot, as later CPU writes must not leak in
+        uint64_t off;
+        if (stage == 0 && idx == 0 && r.size == 864 && size >= 64 && size <= 864) {
+            const float *u = (const float *)(uintptr_t)r.addr;
+            uint32_t rw, rh;
+            float jx, jy;
+            if (is_scene_camera_ubo(u, r.size) && temporal_jitter_active(&rw, &rh, &jx, &jy)) {
+                float tmp[216];
+                memcpy(tmp, u, size);
+                bool flip_y = nvn_window_origin() == 0;
+                // Shift rendered pixels by (+jx, +jy) in Metal texture space; MetalFX jitterOffset = (+jx, +jy) cancels it.
+                float dx = 2.0f * jx / (float)rw;
+                float dy = (flip_y ? 2.0f : -2.0f) * jy / (float)rh;
+                for (int c = 0; c < 4; c++) {
+                    tmp[c]     += dx * tmp[12 + c];
+                    tmp[4 + c] += dy * tmp[12 + c];
+                }
+                off = ring_alloc(tmp, size);
+            } else {
+                off = ring_alloc((void *)(uintptr_t)r.addr, size);
+            }
+        } else {
+            off = ring_alloc((void *)(uintptr_t)r.addr, size);  // snapshot, as later CPU writes must not leak in
+        }
         if (stage == 0) [enc setVertexBuffer:ring offset:off atIndex:k];
         else [enc setFragmentBuffer:ring offset:off atIndex:k];
     }
@@ -3290,6 +3352,38 @@ static void draw(CmdRec *r, bool indexed) {
     float zn = st.depth_range[0][0], zf = st.depth_range[0][1];
 
     // resources
+    if (!g_mot_cap.valid && st.ds[0] && st.ds[1] && st.rt.depth && st.rt.ncolor && st.rt.color[0] &&
+        st.rt.depth->width >= 640 && st.rt.depth->height >= 360 &&
+        st.ubuf[0][0].addr && is_scene_camera_ubo((const float *)(uintptr_t)st.ubuf[0][0].addr, st.ubuf[0][0].size)) {
+        const float *v0 = (const float *)(uintptr_t)st.ubuf[0][0].addr;
+        float view[16] = {
+            v0[16], v0[17], v0[18], v0[19],
+            v0[20], v0[21], v0[22], v0[23],
+            v0[24], v0[25], v0[26], v0[27],
+            0.0f,   0.0f,   0.0f,   1.0f
+        };
+        double vp_mat[16];
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++) {
+                double s = 0;
+                for (int k = 0; k < 4; k++) s += (double)v0[4 * i + k] * (double)view[4 * k + j];
+                vp_mat[4 * i + j] = s;
+            }
+        memcpy(g_mot_cap.vp, vp_mat, sizeof vp_mat);
+        memcpy(g_mot_cap.view, view, sizeof view);
+        g_mot_cap.zn = zn;
+        g_mot_cap.zf = zf;
+        g_mot_cap.depth_minus_one = nvn_depth_mode() == 0;
+        g_mot_cap.depth_reversed = (v0[14] < 0.0f && v0[11] > 0.0f);
+        g_mot_cap.flip_y = vkey.flip_y;
+        uint32_t rw = 0, rh = 0;
+        float jx = 0.0f, jy = 0.0f;
+        if (temporal_jitter_active(&rw, &rh, &jx, &jy)) { g_mot_cap.jx = jx; g_mot_cap.jy = jy; }
+        else { g_mot_cap.jx = 0.0f; g_mot_cap.jy = 0.0f; }
+        g_mot_cap.depth = st.rt.depth;
+        g_mot_cap.depth_tex = view_texture(st.rt.depth, &st.rt.dview, st.rt.has_dview, true, nil);
+        g_mot_cap.valid = g_mot_cap.depth_tex != nil;
+    }
     bind_cbufs(0, pr->vi);
     bind_cbufs(1, pr->fi);
     // (debug, LARECOMP_LOG_BINDS) shaders loading global memory read through pointers in their uniform buffers: note
@@ -4186,6 +4280,9 @@ bool renderer_prepare(const ShaderRec *r, const ShaderBlob *vsb, const ShaderBlo
 }
 
 void renderer_reset(void) {
+    g_mot_cap.valid = false;
+    g_mot_cap.depth_tex = nil;
+    g_mot_cap.depth = NULL;
     memset(td_tab, 0, sizeof td_tab);  // (recorded clears and depth guesses of the old boot's textures)
     td_pending = 0;
     renderer_flush();

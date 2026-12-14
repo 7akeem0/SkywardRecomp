@@ -9,6 +9,21 @@ MTLPixelFormat renderer_pixel_format(uint32_t nvn_format);
 bool renderer_format_alpha_one(uint32_t nvn_format);
 extern id<MTLBuffer> g_guest_buffer;
 extern uint64_t g_guest_buffer_base;
+
+// Per-frame 3D scene camera & depth capture for MetalFX temporal upscaling.
+typedef struct {
+    double vp[16];          // unjittered Proj * View (row-major)
+    float view[16];         // camera View (row-major, row 3 = {0,0,0,1})
+    float zn, zf;
+    float jx, jy;           // Halton jitter applied to this frame (render pixels)
+    bool depth_minus_one;
+    bool depth_reversed;
+    bool flip_y;
+    bool valid;
+    NvnTexture *depth;
+    id<MTLTexture> depth_tex;
+} MtlMotionCap;
+bool renderer_motion_take(MtlMotionCap *out);
 #endif
 #include <SDL3/SDL_events.h>
 

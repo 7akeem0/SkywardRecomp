@@ -12,7 +12,9 @@ enum { UPSCALE_BILINEAR = 0, UPSCALE_METALFX = 1 /* macOS */, UPSCALE_FSR1 = 2 /
        UPSCALE_FSR = 3 /* Vulkan: AMD FSR 3.1 / 4, only when the DLLs are present */,
        UPSCALE_DLSS = 4 /* Vulkan: NVIDIA DLSS, only on an RTX GPU with the NGX runtime */,
        UPSCALE_DLAA = 5 /* Vulkan: NVIDIA DLAA, the same network without scaling */,
-       UPSCALE_FSR_AA = 6 /* Vulkan: AMD FSR's Native AA, the same engine at the display's size */ };
+       UPSCALE_FSR_AA = 6 /* Vulkan: AMD FSR's Native AA, the same engine at the display's size */,
+       UPSCALE_METALFX_TEMPORAL = 7 /* macOS: Apple MetalFX Temporal */,
+       UPSCALE_METALFX_AA = 8 /* macOS: Apple MetalFX Native AA (1:1 at display's size) */ };
 #ifdef __APPLE__
 #define UPSCALE_SHARP UPSCALE_METALFX  // each OS's non-bilinear upscaler (the default)
 #else

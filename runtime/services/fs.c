@@ -19,6 +19,8 @@
 #include "../ipc.h"
 #include "../game_addresses.h"
 #include "../platform.h"
+#include "../settings.h"
+#include "../paths.h"
 #include "../mods/mods_install.h"  // mods_name_disabled: one definition of "turned off" for the scanner and the mapper
 #include "../romfs_build.h"
 
@@ -192,6 +194,9 @@ static int ov_file_fd(int i) {
 }
 
 // Reboot: the next boot builds its own index / overlay when the game opens the RomFS again.
+// Latch the overlay with the RomFS index. Menu changes take effect on the next boot.
+bool g_arabic_active;
+static char arabic_root[1200];
 static void mounts_reset(void);
 RT_ON_RESET(fs_reset) {
     pthread_mutex_lock(&g_ov_lock);
@@ -205,6 +210,7 @@ RT_ON_RESET(fs_reset) {
     ov_meta = NULL, ov_meta_off = ov_meta_size = ov_end = 0;
     npatches = 0;
     rom_files = NULL, rom_nfiles = 0, rom_data_off = 0;
+    g_arabic_active = false;
     base_close();
     mounts_reset();  // (the old boot's mounts are gone with it)
     g_save_dir = "save";
@@ -288,7 +294,6 @@ static void add_root(ModRoot **rp, int *n, int *cap, const char *name, const cha
 static void mods_scan(void) {
     g_mod_n = 0;
     if (getenv("LARECOMP_NO_MODS")) return;
-    extern const char *rt_data_root(void);
     const char *root = rt_data_root();
     char base[1100];
     snprintf(base, sizeof base, "%s", root && *root ? root : ".");
@@ -332,6 +337,11 @@ static void mods_scan(void) {
 // So does the game's name without its extension ("Sound/WZSound" for "Sound/WZSound.brsar"): the female voice mod's
 // readme says to rename its file "WZSound", which drops ".brsar" where Windows shows extensions.
 static bool mods_romfs_override(const char *path, char *out, size_t cap) {
+    if (g_arabic_active) {
+        struct stat sb;
+        if (snprintf(out, cap, "%s/%s", arabic_root, path) < (int)cap &&
+            !stat(out, &sb) && S_ISREG(sb.st_mode)) return true;
+    }
     if (g_mod_n < 0) mods_scan();
     static const char *const regions[] = {"US/", "EU/", "JP/"};
     bool regional = !strncmp(path, "US/", 3) || !strncmp(path, "EU/", 3) || !strncmp(path, "JP/", 3);
@@ -385,6 +395,15 @@ static void rom_index(void) {
     }
     // Mods: replacement files are served from the mod folders. The file-meta table is patched (in a copy) to point
     // them at data appended past the end of the image; reads there go to host files.
+    if (g_settings.language == LANG_ARABIC_PACK && !getenv("LARECOMP_NO_MODS")) {
+        const char *root = rt_data_root();
+        snprintf(arabic_root, sizeof arabic_root, "%s/languages/ar/romfs", root && *root ? root : ".");
+        char marker[1250];
+        snprintf(marker, sizeof marker, "%s/../ready", arabic_root);
+        struct stat sb;
+        g_arabic_active = !stat(marker, &sb) && S_ISREG(sb.st_mode);
+        LOG("[fs] Arabic pack: %s\n", g_arabic_active ? arabic_root : "missing, using English");
+    }
     int nmod = 0;
     for (int i = 0; i < rom_nfiles; i++) {
         char host[1500];

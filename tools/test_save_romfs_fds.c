@@ -113,6 +113,18 @@ int main(int argc, char **argv) {
     assert(mods_romfs_override("Sound/WZSound.brsar", host, sizeof host) && first_byte(host) == 1);
     assert(mods_romfs_override("Layout/DoButton.arc", host, sizeof host) && first_byte(host) == 2);
     assert(!mods_romfs_override("Sound/demo/Demo02_01.brsar", host, sizeof host));
+    // An active language pack takes priority on exact matches only.
+    snprintf(arabic_root, sizeof arabic_root, "%s/pack", argv[1]);
+    assert(!mkdir(arabic_root, 0755));
+    snprintf(p, sizeof p, "%s/Layout", arabic_root);
+    assert(!mkdir(p, 0755));
+    snprintf(p, sizeof p, "%s/Layout/DoButton.arc", arabic_root);
+    put_file(p, 3, 4);
+    g_arabic_active = true;
+    assert(mods_romfs_override("Layout/DoButton.arc", host, sizeof host) && first_byte(host) == 3);
+    assert(mods_romfs_override("Sound/WZSound.brsar", host, sizeof host) && first_byte(host) == 1);
+    g_arabic_active = false;
+    assert(mods_romfs_override("Layout/DoButton.arc", host, sizeof host) && first_byte(host) == 2);
     puts("RomFS replacement files: open files bounded, reads correct, unopenable files read as zeros; a save with no "
          "descriptors left is dropped cleanly; mod files found without extension or under a region folder - passed");
 }

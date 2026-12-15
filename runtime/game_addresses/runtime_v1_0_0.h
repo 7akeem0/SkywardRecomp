@@ -22,3 +22,7 @@ GA_ADDR(SS_RAM_MOONJUMP_Y,                0x700623e86c)
 GA_ADDR(SS_RAM_SKYWARD_A,                 0x7006244a9e)
 GA_ADDR(SS_RAM_SKYWARD_B,                 0x7006244a37)
 GA_ADDR(SS_RAM_SKYWARD_C,                 0x700623eac6)
+
+// Arabic writer batch and HD button placement
+GA_ADDR(AR_QUAD_COUNT,                0x7002c8a740)
+GA_ADDR(AR_BUTTON_MANAGER,            0x700183ac48)

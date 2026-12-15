@@ -40,6 +40,7 @@ static ssize_t test_write(int fd, const void *p, size_t n, off_t off) {
 #include "../runtime/services/fs.c"
 #undef pwrite
 #undef fsync
+Settings g_settings;
 const char *g_romfs_dir;
 int rt_romfs_files;
 uint64_t rt_romfs_bytes;

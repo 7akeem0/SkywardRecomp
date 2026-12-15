@@ -22,7 +22,7 @@ extern "C" void difficulty_draw(float scale) {
         for (int i = 1; i < N_LANGUAGES; i++) names[i] = g_language_names[i];
         opt_restart_next();
         if (opt_choice("Language", &g_settings.language, names, N_LANGUAGES, LANG_AUTO,
-                       "The game's text language, as its own system setting. Applies when the game restarts."))
+                       "Arabic needs the separate language pack. Language changes apply after restart."))
             settings_save();
     }
     if (opt_toggle("Skip start screen", &g_settings.skip_launcher, false, "Start the game directly on launch."))

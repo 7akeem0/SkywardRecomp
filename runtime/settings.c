@@ -82,10 +82,10 @@ Settings g_settings = {
 // the Chinese ones: the game only recognizes zh-Hans / zh-Hant and falls back to Japanese when told zh-CN / zh-TW.
 // Saved value names/positions frozen in tools/test_settings_keys.py: append only.
 const char *const g_language_codes[N_LANGUAGES] = {"auto", "ja", "en-US", "es", "fr", "de", "it", "nl", "ru", "ko",
-                                                   "zh-Hans", "zh-Hant"};
+                                                   "zh-Hans", "zh-Hant", "ar"};
 const char *const g_language_names[N_LANGUAGES] = {"Auto", "Japanese", "English", "Spanish", "French", "German",
                                                    "Italian", "Dutch", "Russian", "Korean", "Chinese (Simplified)",
-                                                   "Chinese (Traditional)"};
+                                                   "Chinese (Traditional)", "Arabic (language pack)"};
 
 // LANG_AUTO: the host's own language (LANG=es_ES.UTF-8 -> es), en-US when it is none of the game's. Linux only:
 // macOS / Windows apps get no locale variables from the system, so Auto is English there (pick one in settings).
@@ -124,6 +124,7 @@ static const char *host_language(void) {
 
 const char *settings_language(void) {
     int i = g_settings.language;
+    if (i == LANG_ARABIC_PACK) return "en-US";  // the pack overlays the US English assets
     return i > LANG_AUTO && i < N_LANGUAGES ? g_language_codes[i] : host_language();
 }
 

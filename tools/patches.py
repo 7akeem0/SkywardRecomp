@@ -1,7 +1,7 @@
 """Per-instruction replacements applied by gen.py (guest address -> function(gen, addr) returning C code).
 
 Only SS HD's own sites: the frame controller (frame rate setting), the culling aspects (ultrawide) and the cheat
-sites. HOOKS (site -> (instruction word, jump targets, what for): gen.py emits rt_hook, runtime/hle/hooks.c) is empty.
+sites. HOOKS (site -> (instruction word, jump targets, what for): gen.py emits rt_hook, runtime/hle/hooks.c) includes the Arabic text writer.
 """
 import struct
 from game_addresses import ADDRESS as A
@@ -231,3 +231,31 @@ if SS_HIT_RANGE_SITE:
     PATCHES[SS_HIT_RANGE_SITE] = _ss_hit_range
 if SS_GAME_SPEED_SITE:
     PATCHES[SS_GAME_SPEED_SITE] = _ss_game_speed
+
+
+# Arabic replaces only the UTF-16 reader (jump to its ret) and calls made during layout.
+# Encode each expected BL from its two independently mapped addresses.
+def _arabic_call(site, target, name):
+    delta = target - site
+    assert delta % 4 == 0 and -(1 << 27) <= delta < (1 << 27)
+    HOOKS[site] = (0x94000000 | ((delta >> 2) & 0x3ffffff), (), name)
+
+
+HOOKS[A.AR_READER] = (0xf9400009, (A.AR_READER + 16,), 'UTF-16 read')
+HOOKS[A.AR_TAG] = (0xd63f0100, (), 'TagProcessor::Process')
+_arabic_call(A.AR_GLYPH, A.AR_CHAR_PRINT, 'CharWriter::Print')
+for site in (A.AR_PRINT1, A.AR_PRINT2, A.AR_PRINT3, A.AR_PRINT4, A.AR_PRINT5, A.AR_PRINT6,
+             A.AR_PRINT7, A.AR_PRINT8, A.AR_PRINT9):
+    _arabic_call(site, A.AR_PRINT_IMPL, 'PrintImpl')
+for site in (A.AR_FLUSH1, A.AR_FLUSH2, A.AR_FLUSH3, A.AR_FLUSH4, A.AR_FLUSH5, A.AR_FLUSH6,
+             A.AR_FLUSH7, A.AR_FLUSH8):
+    _arabic_call(site, A.AR_SUBMIT, 'PrintImpl flush')
+for site in (A.AR_ALIGN1, A.AR_ALIGN2, A.AR_ALIGN3, A.AR_ALIGN4, A.AR_ALIGN5, A.AR_ALIGN6,
+             A.AR_ALIGN7, A.AR_ALIGN8, A.AR_ALIGN9, A.AR_ALIGN10, A.AR_ALIGN11, A.AR_ALIGN12,
+             A.AR_ALIGN13, A.AR_ALIGN14, A.AR_ALIGN15, A.AR_ALIGN16, A.AR_ALIGN17, A.AR_ALIGN18,
+             A.AR_ALIGN19, A.AR_ALIGN20, A.AR_ALIGN21, A.AR_ALIGN22, A.AR_ALIGN23, A.AR_ALIGN24,
+             A.AR_ALIGN25, A.AR_ALIGN26, A.AR_ALIGN27):
+    HOOKS[site] = (0x0b080508, (), 'message alignment')
+HOOKS[A.AR_MODE] = (0x2a0103f4, (), 'message mode')
+HOOKS[A.AR_SCALE] = (0x1e2d0800, (), 'message scale')
+HOOKS[A.AR_VECTOR] = (0x4eaf1deb, (), 'message metrics')

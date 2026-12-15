@@ -364,6 +364,20 @@ static bool mods_romfs_override(const char *path, char *out, size_t cap) {
     return false;
 }
 
+static bool arabic_pack_ready(void) {
+    if (g_settings.language != LANG_ARABIC_PACK || getenv("LARECOMP_NO_MODS")) return false;
+    const char *root = rt_data_root();
+    int n = snprintf(arabic_root, sizeof arabic_root, "%s/languages/ar/romfs", root && *root ? root : ".");
+    if (n < 0 || n >= (int)sizeof arabic_root) return false;
+    // Windows can resolve romfs/../ready even after the replacements were removed.
+    char path[1250];
+    struct stat sb;
+    snprintf(path, sizeof path, "%s/../ready", arabic_root);
+    if (stat(path, &sb) || !S_ISREG(sb.st_mode)) return false;
+    snprintf(path, sizeof path, "%s/US/Font/en_US/normal_00.brfnt", arabic_root);
+    return !stat(path, &sb) && S_ISREG(sb.st_mode) && sb.st_size > 0;
+}
+
 static void rom_index(void) {
     uint64_t h[10];
     if (base_pread(h, sizeof h, 0) != (ssize_t)sizeof h) return;
@@ -395,15 +409,9 @@ static void rom_index(void) {
     }
     // Mods: replacement files are served from the mod folders. The file-meta table is patched (in a copy) to point
     // them at data appended past the end of the image; reads there go to host files.
-    if (g_settings.language == LANG_ARABIC_PACK && !getenv("LARECOMP_NO_MODS")) {
-        const char *root = rt_data_root();
-        snprintf(arabic_root, sizeof arabic_root, "%s/languages/ar/romfs", root && *root ? root : ".");
-        char marker[1250];
-        snprintf(marker, sizeof marker, "%s/../ready", arabic_root);
-        struct stat sb;
-        g_arabic_active = !stat(marker, &sb) && S_ISREG(sb.st_mode);
-        LOG("[fs] Arabic pack: %s\n", g_arabic_active ? arabic_root : "missing, using English");
-    }
+    g_arabic_active = arabic_pack_ready();
+    if (g_settings.language == LANG_ARABIC_PACK)
+        LOG("[fs] Arabic pack: %s\n", g_arabic_active ? arabic_root : "missing or disabled, using English");
     int nmod = 0;
     for (int i = 0; i < rom_nfiles; i++) {
         char host[1500];

@@ -3,6 +3,12 @@
 #include <cstdio>
 #include "../runtime/hle/arabic.cpp"
 
+extern "C" {
+#include "../runtime/hle/hooks.c"
+Settings g_settings;
+bool g_arabic_active;
+}
+
 static GameAddrs addresses;
 const GameAddrs *g_ga = &addresses;
 static float positions[3];
@@ -50,11 +56,49 @@ extern "C" void guest_call(Cpu* c, uint64_t pc) {
     } else assert(pc == GA(AR_SUBMIT));
 }
 
+// A zero result executes the original instruction in gen.py. Check the inputs to
+// that instruction too, including reader position, alignment and cursor metrics.
+static void test_passthrough() {
+    const u16 sample[] = {'H', 'i', ' ', 14, 0, 3, 2, 0x628, 0xe9, 0x65e5, 15, 0, 3,
+                          14, 4, 2, 2, 1, '!', 0};
+    u16 text[sizeof sample / sizeof *sample];
+    memcpy(text, sample, sizeof text);
+    Reader reader = {text};
+    Writer w = {};
+    w.cursor_x = 17;
+    w.scale_x = 2;
+    Writer original;
+    memcpy(&original, &w, sizeof w);
+    Cpu c = {};
+    c.x[1] = (u64)text;
+    c.x[2] = sizeof text / sizeof *text - 1;
+    c.x[4] = 1;
+    c.x[8] = 7;
+    // The test assigns consecutive IDs to the table in declaration order.
+    int checked = 0;
+    for (u64 site = GA(AR_ALIGN1); site <= GA(AR_FLUSH8); site += 4) {
+        c.x[0] = site == GA(AR_READER) ? (u64)&reader : (u64)&w;
+        Cpu before;
+        memcpy(&before, &c, sizeof c);
+        assert(rt_hook(&c, site) == 0);
+        assert(!memcmp(&c, &before, sizeof c));
+        assert(reader.p == text && !memcmp(text, sample, sizeof text));
+        assert(!memcmp(&w, &original, sizeof w));
+        checked++;
+    }
+    assert(checked == 50 && !drawn && !icons);
+    // Even in the pack, an Arabic-looking tag parameter must not start replay.
+    g_arabic_active = true;
+    assert(rt_hook(&c, GA(AR_PRINT1)) == 0);
+    assert(rt_hook(&c, GA(AR_ALIGN1)) == 1 && c.x[8] == 2);
+}
+
 int main() {
     u64 index = 1;
 #define GA_ADDR(name, value) addresses.name = index++ * 4;
 #include "../runtime/game_addresses/patches_v1_0_0.h"
 #undef GA_ADDR
+    test_passthrough();
     u32 count = 0;
     addresses.AR_QUAD_COUNT = (u64)&count;
     tag_methods[4] = measure;

@@ -114,13 +114,47 @@ int main(int argc, char **argv) {
     assert(mods_romfs_override("Layout/DoButton.arc", host, sizeof host) && first_byte(host) == 2);
     assert(!mods_romfs_override("Sound/demo/Demo02_01.brsar", host, sizeof host));
     // An active language pack takes priority on exact matches only.
-    snprintf(arabic_root, sizeof arabic_root, "%s/pack", argv[1]);
-    assert(!mkdir(arabic_root, 0755));
+    test_root = argv[1];
+    const char *pack_dirs[] = {"languages", "languages/ar", "languages/ar/romfs"};
+    for (int i = 0; i < 3; i++) {
+        snprintf(p, sizeof p, "%s/%s", test_root, pack_dirs[i]);
+        assert(!mkdir(p, 0755));
+    }
+    g_settings.language = LANG_ARABIC_PACK;
+    assert(!arabic_pack_ready());
+    snprintf(p, sizeof p, "%s/languages/ar/ready", test_root);
+    put_file(p, 1, 1);
+    assert(!arabic_pack_ready());  // stale marker
+    const char *font_dirs[] = {"US", "US/Font", "US/Font/en_US"};
+    for (int i = 0; i < 3; i++) {
+        snprintf(p, sizeof p, "%s/%s", arabic_root, font_dirs[i]);
+        assert(!mkdir(p, 0755));
+    }
+    snprintf(p, sizeof p, "%s/US/Font/en_US/normal_00.brfnt", arabic_root);
+    put_file(p, 1, 4);
     snprintf(p, sizeof p, "%s/Layout", arabic_root);
     assert(!mkdir(p, 0755));
     snprintf(p, sizeof p, "%s/Layout/DoButton.arc", arabic_root);
     put_file(p, 3, 4);
-    g_arabic_active = true;
+    for (int i = LANG_AUTO; i < LANG_ARABIC_PACK; i++) {
+        g_settings.language = i;
+        assert(!arabic_pack_ready());
+    }
+    g_settings.language = LANG_ARABIC_PACK;
+    snprintf(p, sizeof p, "%s/languages/ar/ready", test_root);
+    assert(!remove(p) && !arabic_pack_ready());
+    put_file(p, 1, 1);
+#ifdef _WIN32
+    assert(!_putenv_s("LARECOMP_NO_MODS", "1"));
+    assert(!arabic_pack_ready());
+    assert(!_putenv_s("LARECOMP_NO_MODS", ""));
+#else
+    assert(!setenv("LARECOMP_NO_MODS", "1", 1));
+    assert(!arabic_pack_ready());
+    assert(!unsetenv("LARECOMP_NO_MODS"));
+#endif
+    g_arabic_active = arabic_pack_ready();
+    assert(g_arabic_active);
     assert(mods_romfs_override("Layout/DoButton.arc", host, sizeof host) && first_byte(host) == 3);
     assert(mods_romfs_override("Sound/WZSound.brsar", host, sizeof host) && first_byte(host) == 1);
     g_arabic_active = false;

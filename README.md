@@ -91,8 +91,9 @@ It uses US English as the base. With no pack installed or with `LARECOMP_NO_MODS
 The launcher and settings remain in English.
 
 Pack builders should place whole replacement files under `languages/ar/romfs/` in the data folder, using exact
-RomFS paths. Remove `languages/ar/ready` before updating and create this marker file last. These files take priority
-over ordinary mods. Use logical UTF-16 text with the original message tags and supply BRFNT fonts covering Arabic
+RomFS paths, including the required `US/Font/en_US/normal_00.brfnt`. Remove `languages/ar/ready` before updating
+and create this marker file last. These files take priority over ordinary mods.
+Use logical UTF-16 text with the original message tags and supply BRFNT fonts covering Arabic
 presentation forms, including separate lam and alef. Build replacements locally from the player's own files.
 Keep all game data out of this repository.
 

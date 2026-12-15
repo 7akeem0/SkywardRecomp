@@ -29,6 +29,7 @@ bool renderer_motion_take(MtlMotionCap *out) {
     if (out) *out = g_mot_cap;
     g_mot_cap.valid = false;
     g_mot_cap.depth_tex = nil;
+    g_mot_cap.pre_ui_tex = nil;
     g_mot_cap.depth = NULL;
     return true;
 }
@@ -323,6 +324,7 @@ static pthread_mutex_t cb_lock = PTHREAD_MUTEX_INITIALIZER;
 #define CB_HIST 256
 static uint64_t submit_seq;
 static id<MTLCommandBuffer> cb_hist[CB_HIST];
+static id<MTLCommandBuffer> present_cb_hist[CB_HIST];  // present/MetalFX cb paired with submit_seq (keeps cb_hist game-only for counters)
 // CPU / GPU overlap. The game's frame loop submits a frame, presents it, and at once waits on that frame's fence
 // (measured: every SyncWait is on the newest submission, one call site, never already done) - so it builds frame
 // N+1 only once the GPU has finished frame N, and a frame costs CPU + GPU time in series (M3 Max 5120x1440 MetalFX:
@@ -498,10 +500,21 @@ void renderer_submit(void) {
         last_cb = c;
         submit_seq++;
         cb_hist[submit_seq % CB_HIST] = c;
+        present_cb_hist[submit_seq % CB_HIST] = nil;
         pthread_mutex_unlock(&cb_lock);
         stat_flushes++;
         counters_resolve();  // (also without fence waits: a movie, loading - the table doesn't fill)
     }
+}
+
+// Track the present/MetalFX command buffer alongside the frame's last game submission so renderer_wait_seq()
+// does not outrun heavy MetalFX Temporal work under LARECOMP_GPU_OVERLAP.
+void renderer_note_present_cb(id<MTLCommandBuffer> c) {
+    if (!c) return;
+    pthread_mutex_lock(&cb_lock);
+    if (submit_seq) present_cb_hist[submit_seq % CB_HIST] = c;
+    last_cb = c;
+    pthread_mutex_unlock(&cb_lock);
 }
 
 // Finish all recorded GPU work (the CPU is about to read GPU results, or reuse the ring).
@@ -584,8 +597,9 @@ void renderer_wait_seq(uint64_t seq) {
     }
     if (overlap_on()) {  // (see deferred_seq) wait for the fence deferred last time, defer this one
         pthread_mutex_lock(&cb_lock);
-        bool done = seq <= submit_seq && submit_seq - seq < CB_HIST && cb_hist[seq % CB_HIST] &&
-                    cb_hist[seq % CB_HIST].status >= MTLCommandBufferStatusCompleted;
+        id<MTLCommandBuffer> tracked = (seq <= submit_seq && submit_seq - seq < CB_HIST)
+            ? (present_cb_hist[seq % CB_HIST] ?: cb_hist[seq % CB_HIST]) : nil;
+        bool done = tracked && tracked.status >= MTLCommandBufferStatusCompleted;
         uint64_t prev = deferred_seq;
         if (done) {
             if (seq >= prev) deferred_seq = 0;  // (in order: the older one is complete too)
@@ -606,7 +620,7 @@ void renderer_wait_seq(uint64_t seq) {
     pthread_mutex_lock(&cb_lock);
     id<MTLCommandBuffer> c = nil;
     if (seq > submit_seq) c = last_cb;  // not committed yet (other thread): wait for everything committed so far
-    else if (submit_seq - seq < CB_HIST) c = cb_hist[seq % CB_HIST];
+    else if (submit_seq - seq < CB_HIST) c = present_cb_hist[seq % CB_HIST] ?: cb_hist[seq % CB_HIST];
     pthread_mutex_unlock(&cb_lock);
     wait_cb(c);
 }
@@ -3132,6 +3146,41 @@ static id prep_find_pipe(NSString *body) {
     return p;
 }
 
+// Snapshot the 3D scene color before the first 2D UI/HUD/text draw into the presented target so MetalFX Temporal
+// un-jitters only the 3D world and never vibrates unjittered 2D dialogue text.
+static void maybe_capture_pre_ui(uint32_t vcount) {
+    if (!g_mot_cap.valid || !g_mot_cap.temporal_mode || !st.rt.ncolor || !st.rt.color[0] ||
+        !renderer_texture_presented(st.rt.color[0]) || st.ds[0])
+        return;
+    // Fullscreen triangle (3) or quad (4/6) covering the whole guest target: post-process pass (bloom/glare/grade).
+    bool is_post_fs = vcount <= 6 && st.viewport[0][0] == 0 && st.viewport[0][1] == 0 &&
+                      st.viewport[0][2] >= st.rt.color[0]->width && st.viewport[0][3] >= st.rt.color[0]->height;
+    if (is_post_fs) {
+        g_mot_cap.pre_ui_tex = nil;  // invalidate earlier snapshot so we recapture after 3D post-processing
+        return;
+    }
+    if (g_mot_cap.pre_ui_tex || !(st.color_state[0] & 1)) return;  // wait for first alpha-blended 2D UI draw
+    id<MTLTexture> wt = renderer_texture(st.rt.color[0], nil, true);
+    if (!wt) return;
+    end_pass();
+    static id<MTLTexture> g_pre_ui_tex;
+    if (!g_pre_ui_tex || g_pre_ui_tex.width != wt.width || g_pre_ui_tex.height != wt.height ||
+        g_pre_ui_tex.pixelFormat != wt.pixelFormat) {
+        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:wt.pixelFormat
+                                                                                      width:wt.width
+                                                                                     height:wt.height
+                                                                                  mipmapped:NO];
+        td.usage = MTLTextureUsageShaderRead;
+        td.storageMode = MTLStorageModePrivate;
+        g_pre_ui_tex = [dev newTextureWithDescriptor:td];
+    }
+    if (!g_pre_ui_tex) return;
+    id<MTLBlitCommandEncoder> bl = [cb() blitCommandEncoder];
+    [bl copyFromTexture:wt toTexture:g_pre_ui_tex];
+    [bl endEncoding];
+    g_mot_cap.pre_ui_tex = g_pre_ui_tex;
+}
+
 static void draw(CmdRec *r, bool indexed) {
     if (!st.program) { stat_skipped++; return; }
     static bool logged_modes;
@@ -3207,6 +3256,7 @@ static void draw(CmdRec *r, bool indexed) {
     snap_reason = "draw-colorwrite";
     for (int i = 0; i < st.rt.ncolor; i++)
         if (st.rt.color[i] && ((st.channel_mask >> (i * 4)) & 0xF)) snapshots_invalidate(st.rt.color[i]);
+    maybe_capture_pre_ui(r->x[2]);
     begin_pass();
 
     // vertex streams this draw reads (also computed inside the pipeline build on a cache miss)
@@ -4305,6 +4355,7 @@ bool renderer_prepare(const ShaderRec *r, const ShaderBlob *vsb, const ShaderBlo
 void renderer_reset(void) {
     g_mot_cap.valid = false;
     g_mot_cap.depth_tex = nil;
+    g_mot_cap.pre_ui_tex = nil;
     g_mot_cap.depth = NULL;
     memset(td_tab, 0, sizeof td_tab);  // (recorded clears and depth guesses of the old boot's textures)
     td_pending = 0;
@@ -4348,7 +4399,7 @@ void renderer_reset(void) {
     pthread_mutex_unlock(&ctr_lock);
     pthread_mutex_lock(&cb_lock);
     last_cb = nil;
-    for (int i = 0; i < CB_HIST; i++) cb_hist[i] = nil;  // (they retain the old guest heap buffer)
+    for (int i = 0; i < CB_HIST; i++) { cb_hist[i] = nil; present_cb_hist[i] = nil; }  // (they retain the old guest heap buffer)
     pthread_mutex_unlock(&cb_lock);
     st_defaults();
 }

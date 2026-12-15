@@ -23,9 +23,11 @@ typedef struct {
     uint8_t temporal_mode;  // 0 = off, 1 = temporal upscale, 2 = native AA / dynamic temporal (per-frame snapshot)
     NvnTexture *depth;
     id<MTLTexture> depth_tex;
+    id<MTLTexture> pre_ui_tex;  // 3D scene snapshot before 2D UI/text draws (prevents temporal un-jitter on text)
 } MtlMotionCap;
 bool renderer_motion_take(MtlMotionCap *out);
 void metalfx_temporal_output_size(uint32_t *w, uint32_t *h);
+void renderer_note_present_cb(id<MTLCommandBuffer> c);
 #endif
 #include <SDL3/SDL_events.h>
 

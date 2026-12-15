@@ -992,7 +992,8 @@ static const char *motion_src =
     "  float4 m[4];\n"
     "  float4 params;\n"   // cw, ch, zn, zf
     "  float4 flags;\n"    // depth_minus_one, flip_y, reset, 0
-    "  float4 jitter;\n"   // jx_prev - jx_cur, jy_prev - jy_cur, tex_w, tex_h
+    "  float4 jitter;\n"   // prev_jx - cur_jx*sx, prev_jy - cur_jy*sy, tex_w, tex_h
+    "  float4 prev_c;\n"   // prev_cw/cw, prev_ch/ch, prev_cw, prev_ch
     "};\n"
     "struct MotionOut {\n"
     "  float2 motion [[color(0)]];\n"
@@ -1017,8 +1018,8 @@ static const char *motion_src =
     "  float w = abs(c.w) < 1e-6 ? 1e-6 : c.w;\n"
     "  float2 prev_px = float2((c.x / w + 1.0) * u.params.x * 0.5, (s * (c.y / w) + 1.0) * u.params.y * 0.5);\n"
     "  o.motion = prev_px - in.pos.xy;\n"
-    "  float2 ppos = prev_px + u.jitter.xy;\n"
-    "  if (ppos.x < 0.0 || ppos.x >= u.params.x || ppos.y < 0.0 || ppos.y >= u.params.y) { o.reactive = 1.0; return o; }\n"
+    "  float2 ppos = prev_px * u.prev_c.xy + u.jitter.xy;\n"
+    "  if (ppos.x < 0.0 || ppos.x >= u.prev_c.z || ppos.y < 0.0 || ppos.y >= u.prev_c.w) { o.reactive = 1.0; return o; }\n"
     "  float2 tex_sz = u.jitter.zw;\n"
     "  float2 puv = ppos / tex_sz;\n"
     "  constexpr sampler ls(filter::linear, address::clamp_to_edge);\n"
@@ -1073,19 +1074,27 @@ static id<MTLTexture> motion_run(id<MTLCommandBuffer> cb, id<MTLTexture> color, 
             cap->depth_reversed, cap->flip_y);
     }
     if (!g_mot_tex || !g_mot_react || !g_mot_prev_col) return nil;
-    BOOL reset = !g_mot_has_prev || g_mot_prev_cw != cw || g_mot_prev_ch != ch || temporal_camera_cut(g_mot_prev_view, cap->view);
+    // Dynamic resolution changes cw/ch frame-to-frame; MTLFXTemporalScaler handles that via inputContentWidth/Height
+    // without resetting history, so only reset on first frame or camera cut.
+    BOOL reset = !g_mot_has_prev || !g_mot_prev_cw || !g_mot_prev_ch || temporal_camera_cut(g_mot_prev_view, cap->view);
     double m_d[16] = {0};
     if (!reset && !temporal_reprojection(cap->vp, g_mot_prev_vp, m_d)) reset = YES;
-    struct { float m[16]; float params[4]; float flags[4]; float jitter[4]; } u = {0};
+    struct { float m[16]; float params[4]; float flags[4]; float jitter[4]; float prev_c[4]; } u = {0};
     for (int i = 0; i < 16; i++) u.m[i] = (float)m_d[i];
     u.params[0] = (float)cw; u.params[1] = (float)ch; u.params[2] = cap->zn; u.params[3] = cap->zf;
     u.flags[0] = cap->depth_minus_one ? 1.0f : 0.0f;
     u.flags[1] = cap->flip_y ? 1.0f : 0.0f;
     u.flags[2] = reset ? 1.0f : 0.0f;
-    u.jitter[0] = g_mot_prev_jx - cap->jx;
-    u.jitter[1] = g_mot_prev_jy - cap->jy;
+    float sx_r = (g_mot_prev_cw && cw) ? (float)g_mot_prev_cw / (float)cw : 1.0f;
+    float sy_r = (g_mot_prev_ch && ch) ? (float)g_mot_prev_ch / (float)ch : 1.0f;
+    u.jitter[0] = g_mot_prev_jx - cap->jx * sx_r;
+    u.jitter[1] = g_mot_prev_jy - cap->jy * sy_r;
     u.jitter[2] = (float)w;
     u.jitter[3] = (float)h;
+    u.prev_c[0] = sx_r;
+    u.prev_c[1] = sy_r;
+    u.prev_c[2] = (float)(g_mot_prev_cw ? g_mot_prev_cw : cw);
+    u.prev_c[3] = (float)(g_mot_prev_ch ? g_mot_prev_ch : ch);
     MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
     rp.colorAttachments[0].texture = g_mot_tex;
     rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
@@ -1381,6 +1390,85 @@ static id<MTLTexture> smaa_encode(id<MTLCommandBuffer> cb, id<MTLTexture> in, fl
     return out;
 }
 
+// Re-composite unjittered 2D UI/HUD/dialogue text over the temporally upscaled 3D scene so text never jitters.
+static bool g_ui_comp_failed;
+static MTLPixelFormat g_ui_comp_fmt;
+static id<MTLRenderPipelineState> g_ui_comp_pipe;
+static id<MTLSamplerState> g_ui_comp_samp;
+static id<MTLTexture> g_ui_comp_out;
+
+static bool ui_composite_ready(MTLPixelFormat fmt) {
+    if (g_ui_comp_failed) return false;
+    if (g_ui_comp_pipe && g_ui_comp_fmt == fmt) return true;
+    static NSString *const src =
+        @"#include <metal_stdlib>\n"
+        @"using namespace metal;\n"
+        @"struct VSOut { float4 pos [[position]]; float2 uv; };\n"
+        @"vertex VSOut ui_vs(uint id [[vertex_id]]) {\n"
+        @"  float2 p = float2((id << 1) & 2, id & 2);\n"
+        @"  VSOut o; o.pos = float4(p * 2.0 - 1.0, 0.0, 1.0); o.uv = float2(p.x, 1.0 - p.y); return o;\n"
+        @"}\n"
+        @"fragment float4 ui_fs(VSOut in [[stage_in]],\n"
+        @"                      texture2d<float> up3d    [[texture(0)]],\n"
+        @"                      texture2d<float> post_ui [[texture(1)]],\n"
+        @"                      texture2d<float> pre_ui  [[texture(2)]],\n"
+        @"                      sampler samp [[sampler(0)]],\n"
+        @"                      constant float4 &f [[buffer(0)]]) {\n"
+        @"  float3 u3d = up3d.read(uint2(in.pos.xy)).rgb;\n"
+        @"  float2 uv = min(in.uv * f.xy, f.zw);\n"
+        @"  float3 pre = pre_ui.sample(samp, uv).rgb;\n"
+        @"  float3 post = post_ui.sample(samp, uv).rgb;\n"
+        @"  float3 d = abs(post - pre);\n"
+        @"  float diff = max(d.r, max(d.g, d.b));\n"
+        @"  // 0.03..0.10 ignores subtle 3D quantization noise while cleanly catching 2D HUD/dialogue edges.\n"
+        @"  float w = smoothstep(0.03, 0.10, diff);\n"
+        @"  return float4(mix(u3d, post, w), 1.0);\n"
+        @"}\n";
+    NSError *err = nil;
+    id<MTLLibrary> lib = [dev newLibraryWithSource:src options:nil error:&err];
+    if (!lib) { LOG("[ui-comp] shader: %s\n", err.localizedDescription.UTF8String); g_ui_comp_failed = true; return false; }
+    MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
+    pd.vertexFunction = [lib newFunctionWithName:@"ui_vs"];
+    pd.fragmentFunction = [lib newFunctionWithName:@"ui_fs"];
+    pd.colorAttachments[0].pixelFormat = fmt;
+    g_ui_comp_pipe = [dev newRenderPipelineStateWithDescriptor:pd error:&err];
+    if (!g_ui_comp_pipe) { LOG("[ui-comp] pipeline: %s\n", err.localizedDescription.UTF8String); g_ui_comp_failed = true; return false; }
+    if (!g_ui_comp_samp) {
+        MTLSamplerDescriptor *sd = [MTLSamplerDescriptor new];
+        sd.minFilter = sd.magFilter = MTLSamplerMinMagFilterLinear;
+        sd.sAddressMode = sd.tAddressMode = MTLSamplerAddressModeClampToEdge;
+        g_ui_comp_samp = [dev newSamplerStateWithDescriptor:sd];
+    }
+    g_ui_comp_fmt = fmt;
+    return true;
+}
+
+static id<MTLTexture> ui_composite_encode(id<MTLCommandBuffer> cb, id<MTLTexture> up3d, id<MTLTexture> post_ui,
+                                          id<MTLTexture> pre_ui, float fx, float fy) {
+    if (!ui_composite_ready(up3d.pixelFormat)) return up3d;
+    g_ui_comp_out = smaa_target(g_ui_comp_out, up3d.width, up3d.height, up3d.pixelFormat);
+    if (!g_ui_comp_out) return up3d;
+    MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+    rp.colorAttachments[0].texture = g_ui_comp_out;
+    rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+    rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:rp];
+    float f[4] = {
+        fx, fy,
+        fmaxf(0.0f, fx - 0.5f / (float)pre_ui.width),
+        fmaxf(0.0f, fy - 0.5f / (float)pre_ui.height),
+    };
+    [e setRenderPipelineState:g_ui_comp_pipe];
+    [e setFragmentTexture:up3d atIndex:0];
+    [e setFragmentTexture:post_ui atIndex:1];
+    [e setFragmentTexture:pre_ui atIndex:2];
+    [e setFragmentSamplerState:g_ui_comp_samp atIndex:0];
+    [e setFragmentBytes:f length:sizeof f atIndex:0];
+    [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [e endEncoding];
+    return g_ui_comp_out;
+}
+
 static id<MTLTexture> metalfx_encode(id<MTLCommandBuffer> cb, id<MTLTexture> in, float fx, float fy) {
     g_fx.colorTexture = in;
     g_fx.inputContentWidth = (NSUInteger)lround(in.width * fx);
@@ -1617,10 +1705,21 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
             bool did_temporal = false;
             if (use_temporal) {
                 [enc endEncoding];
-                up = metalfx_temporal_encode(cb, src, &mcap, fx, fy, up_ow, up_oh);
-                if (up) did_temporal = true;
-                else if (metalfx_upscale(cb, src, fx, fy, up_ow, up_oh))
+                id<MTLTexture> post_ui = src;
+                id<MTLTexture> pre_ui = nil;
+                id<MTLTexture> t_in = src;
+                if (mcap.pre_ui_tex && mcap.pre_ui_tex.width == src.width && mcap.pre_ui_tex.height == src.height &&
+                    ui_composite_ready(src.pixelFormat)) {
+                    id<MTLTexture> rv = raw_view(mcap.pre_ui_tex);
+                    if (rv) { pre_ui = rv; t_in = pre_ui; }
+                }
+                up = metalfx_temporal_encode(cb, t_in, &mcap, fx, fy, up_ow, up_oh);
+                if (up) {
+                    did_temporal = true;
+                    if (pre_ui) up = ui_composite_encode(cb, up, post_ui, pre_ui, fx, fy);
+                } else if (metalfx_upscale(cb, src, fx, fy, up_ow, up_oh)) {
                     up = metalfx_encode(cb, src, fx, fy);
+                }
                 MTLRenderPassDescriptor *rp2 = [MTLRenderPassDescriptor renderPassDescriptor];
                 rp2.colorAttachments[0].texture = drawable.texture;
                 rp2.colorAttachments[0].loadAction = MTLLoadActionLoad;
@@ -1757,6 +1856,7 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         if (deadline && fps != FPS_UNLOCKED) [cb presentDrawable:drawable atTime:CACurrentMediaTime() + 1.0 / (fps > 60 ? fps : 60)];
         else [cb presentDrawable:drawable];
         [cb commit];
+        renderer_note_present_cb(cb);
         if (shot_tex) {
             [cb waitUntilCompleted];
             // LARECOMP_SHOT_PATH: where (parallel test runs each write their own; default build/window.png)

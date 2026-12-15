@@ -150,7 +150,8 @@ static u32 rtl_read_char(Reader* r) {
     if (is_mark(c)) {
         const u16* q = p + 1;
         while (is_mark(*q)) ++q;
-        if (*q) { p = q; c = *q; }
+        p = q;
+        c = *q;  // Include the terminator so trailing marks never emit U+200B.
     }
     r->p = p + 1;
 

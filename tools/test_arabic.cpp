@@ -73,6 +73,18 @@ int main() {
     assert(read() == 14);
     reader.p += 3;
     assert(read() == 0xfe90);
+
+    // The bitmap fonts lack marks, zero-width space and lam-alef ligatures.
+    u16 marked[] = {0x644, 0x64e, 0x651, 0x627, 0x650, 0};
+    reader.p = marked;
+    assert(read() == 0xfedf && reader.p == marked + 3);
+    assert(read() == 0xfe8e && reader.p == marked + 5);
+    u16 trailing[] = {14, 2, 1, 0, 0x64e, 0x651, 0};
+    reader.p = trailing;
+    assert(read() == 14);
+    reader.p += 3;
+    assert(read() == 0 && reader.p == trailing + 7);
+
     assert(arabic_hook(&c, GA(AR_ALIGN27)) == 1 && c.x[8] == 2);
     assert(arabic_hook(&c, GA(AR_GLYPH)) == 0);
     c.x[1] = (u64)text;

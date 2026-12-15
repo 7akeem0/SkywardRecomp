@@ -17,8 +17,23 @@ static constexpr u64 measure = 51, process = 52, glyph = 53;
 static u64 tag_methods[5], font_methods[20];
 static u64 *tag_object = tag_methods, *font_object = font_methods;
 
+// Extra print passes: run_pass replaces the PrintImpl body below and every
+// draw is recorded with the writer's cursor (cursor_z carries an element id).
+struct Draw { float x, y, id; };
+static void (*run_pass)(Cpu*);
+static Draw glyph_draws[2048], icon_draws[128];
+static int n_glyph_draws, n_icon_draws;
+
 extern "C" void guest_call(Cpu* c, uint64_t pc) {
-    if (pc == glyph) {
+    if (run_pass && pc == GA(AR_CHAR_PRINT)) {
+        Writer* w = (Writer*)c->x[0];
+        glyph_draws[n_glyph_draws++] = {w->cursor_x, w->cursor_y, w->cursor_z};
+    } else if (run_pass && pc == process) {
+        Writer* w = ((PrintCtx*)c->x[2])->writer;
+        icon_draws[n_icon_draws++] = {w->cursor_x, w->cursor_y, w->cursor_z};
+    } else if (run_pass && pc == GA(AR_PRINT_IMPL)) {
+        run_pass(c);
+    } else if (pc == glyph) {
         assert(c->x[1] == c->sp);
         ((Glyph*)c->x[1])->char_width = 5;
     } else if (pc == measure) {
@@ -93,6 +108,116 @@ static void test_passthrough() {
     assert(rt_hook(&c, GA(AR_ALIGN1)) == 1 && c.x[8] == 2);
 }
 
+// Two readers whose addresses shared a slot of the old address hash, read in turn.
+static void test_interleaved_readers() {
+    static Reader pool[1 << 14];
+    auto old_slot = [](const void* p) { u64 k = (u64)p; return (u32)((k >> 3) ^ (k >> 13)) & 1023; };
+    int other = 1;
+    while (other < (1 << 14) && old_slot(&pool[other]) != old_slot(&pool[0])) ++other;
+    assert(other < (1 << 14));
+    u16 a[] = {0x628, 0x628, 0}, b[] = {0x62a, 0x62a, 0};
+    Reader &ra = pool[0], &rb = pool[other];
+    ra.p = a;
+    rb.p = b;
+    Cpu c = {};
+    auto read = [&](Reader& r) {
+        c.x[0] = (u64)&r;
+        assert(arabic_hook(&c, GA(AR_READER)) == 2);
+        return c.x[0];
+    };
+    assert(read(ra) == 0xfe91 && read(rb) == 0xfe97);
+    assert(read(ra) == 0xfe90 && read(rb) == 0xfe96);  // final forms: each reader kept its state
+}
+
+static void log_glyph(Cpu* c, Writer& w, u32 code, float id) {
+    union { float f; u32 u; } y = {w.cursor_y};
+    w.cursor_z = id;
+    c->x[0] = (u64)&w;
+    c->x[1] = code;
+    c->x[25] = y.u;
+    assert(arabic_hook(c, GA(AR_GLYPH)) == 1);  // logged, never drawn on the spot
+}
+
+static void log_icon(Cpu* c, Writer& w, float id) {
+    static u16 body[] = {4, 2, 0};
+    PrintCtx ctx = {&w, body};
+    w.cursor_z = id;
+    c->x[0] = (u64)&tag_object;
+    c->x[1] = 14;
+    c->x[2] = (u64)&ctx;
+    c->x[8] = process;
+    assert(arabic_hook(c, GA(AR_TAG)) == 1);
+}
+
+static Writer pass_writer() {
+    Writer w = {};
+    w.font = (void**)&font_object;
+    w.scale_x = 2;  // 10 units per glyph
+    return w;
+}
+
+static void begin_pass(Cpu& c, void (*pass)(Cpu*)) {
+    static u16 text[] = {0x628, 0};
+    run_pass = pass;
+    n_glyph_draws = n_icon_draws = 0;
+    c.x[1] = (u64)text;
+    c.x[2] = 1;
+    c.x[4] = 1;
+    assert(arabic_hook(&c, GA(AR_PRINT1)) == 1);
+    run_pass = 0;
+    assert(line.n == 0 && line.n_icons == 0 && !line.defer);
+}
+
+// 11 lines of 100 letters: more than the log holds. Every line is still drawn
+// whole and right to left, in line order.
+static void test_long_print(Cpu& c) {
+    begin_pass(c, [](Cpu* c) {
+        Writer w = pass_writer();
+        for (int l = 0; l < 11; l++) {
+            w.cursor_x = 0;
+            w.cursor_y = l * 20;
+            for (int i = 0; i < 100; i++) log_glyph(c, w, 0xfe8f, i);
+        }
+    });
+    assert(n_glyph_draws == 1100 && n_icon_draws == 0);
+    for (int k = 0; k < 1100; k++) {
+        const Draw& d = glyph_draws[k];
+        assert(d.y == (k / 100) * 20);
+        assert(d.x == (99 - d.id) * 10);
+    }
+}
+
+// 3 lines of 30 icons: more icons than the log holds.
+static void test_icon_overflow(Cpu& c) {
+    begin_pass(c, [](Cpu* c) {
+        Writer w = pass_writer();
+        for (int l = 0; l < 3; l++) {
+            w.cursor_x = 0;
+            w.cursor_y = l * 20;
+            for (int i = 0; i < 30; i++) log_icon(c, w, i);
+        }
+    });
+    assert(n_icon_draws == 90 && n_glyph_draws == 0);
+    for (int k = 0; k < 90; k++) {
+        const Draw& d = icon_draws[k];
+        assert(d.y == (k / 30) * 20 && d.id == k % 30 && d.x == 4 * d.id);
+    }
+}
+
+// An Arabic line that starts with an icon keeps the icon at its right end.
+static void test_leading_icon(Cpu& c) {
+    begin_pass(c, [](Cpu* c) {
+        Writer w = pass_writer();
+        w.cursor_x = 20;
+        log_icon(c, w, 0);
+        log_glyph(c, w, 0xfe91, 1);
+        log_glyph(c, w, 0xfe90, 2);
+    });
+    assert(n_icon_draws == 1 && n_glyph_draws == 2);
+    assert(icon_draws[0].x == 40);
+    for (int k = 0; k < 2; k++) assert(glyph_draws[k].x == (glyph_draws[k].id == 1 ? 30 : 20));
+}
+
 int main() {
     u64 index = 1;
 #define GA_ADDR(name, value) addresses.name = index++ * 4;
@@ -148,5 +273,9 @@ int main() {
     assert(rtl::reorder_line(codes, start, end, 5, 1, scratch, line.nx0, line.flip));
     assert(line.nx0[0] == 12 && line.nx0[2] < line.nx0[3] && line.nx0[4] == 4);
     assert(line.flip[1] && line.flip[4]);
+    test_interleaved_readers();
+    test_long_print(c);
+    test_icon_overflow(c);
+    test_leading_icon(c);
     puts("Arabic reader, layout, icon measurement and replay passed");
 }

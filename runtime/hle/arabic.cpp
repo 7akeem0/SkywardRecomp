@@ -126,13 +126,22 @@ template<class T> struct Scratch {
 
 struct Reader { const u16* p; };
 
-static const int kReaderSlots = 1024;
+// Looked up by the reader's address, so nested or interleaved passes on one
+// thread keep separate states. A new reader takes the least recently used entry.
+static const int kReaderSlots = 64;
 static thread_local ReaderState g_readers[kReaderSlots];
+static thread_local u64 g_reader_used[kReaderSlots];
+static thread_local u64 g_reader_tick;
 static ShapeOptions g_opt = {1, 1, 0};   // the fonts have no lam-alef ligatures
 
-static inline u32 slot_of(const void* key) {
-    u64 k = (u64)key;
-    return (u32)((k >> 3) ^ (k >> 13)) & (kReaderSlots - 1);
+static ReaderState& reader_state(const void* key) {
+    int slot = 0;
+    for (int i = 0; i < kReaderSlots; ++i) {
+        if (g_readers[i].key == key) { slot = i; break; }
+        if (g_reader_used[i] < g_reader_used[slot]) slot = i;
+    }
+    g_reader_used[slot] = ++g_reader_tick;
+    return g_readers[slot];
 }
 
 static u32 rtl_read_char(Reader* r) {
@@ -141,7 +150,7 @@ static u32 rtl_read_char(Reader* r) {
 
     // One state per reader object; a pass continues while reads are
     // sequential or separated only by complete MSBT tags.
-    ReaderState& st = g_readers[slot_of(r)];
+    ReaderState& st = reader_state(r);
     bool continues = st.key == r && (st.next == p || only_tags(st.next, p));
     if (!continues) { st.key = r; st.prev_joins = 0; st.skip_alef = 0; }
 
@@ -161,6 +170,8 @@ static u32 rtl_read_char(Reader* r) {
     }
     st.next = p + 1;
 
+    // Only letters with presentation forms can be shaped for the bitmap fonts.
+    // Arabic Supplement and Extended-A (U+0750.., U+08A0..) have none: unchanged.
     if (c < 0x0600 || (c > 0x06FF && c < 0xFB50) || c > 0xFEFC) {
         st.prev_joins = 0;
         st.skip_alef = 0;
@@ -183,8 +194,11 @@ static float advance_of(Cpu* cpu, Writer* w, u32 code) {
     return g.ptr->char_width * w->scale_x;
 }
 
+static void make_room(ThreadLog* L, Cpu* cpu);
+
 static float rtl_print_glyph(Cpu* cpu, Writer* w, u32 code, u32 base_y) {
     ThreadLog* L = &line;
+    if (L->n >= kMaxElems) make_room(L, cpu);
     int i = L->n++;
     memcpy(&L->snap[i], w, sizeof(Writer));
     Elem& e = L->e[i];
@@ -223,6 +237,7 @@ static s32 rtl_process(Cpu* cpu, void* tp, u32 code, PrintCtx* ctx, u64 fn) {
     const u16* s = ctx->str;
     u32 cmd = tag_cmd(s);
     if (cmd != kTagIcon && cmd != kTagButton) return call(cpu, fn, (u64)tp, code, (u64)ctx);
+    if (L->n >= kMaxElems || L->n_icons >= kMaxIcons) make_room(L, cpu);
 
     Writer* w = ctx->writer;
     int i = L->n;
@@ -265,7 +280,11 @@ static void draw_line(ThreadLog* L, int first, int count, Cpu* cpu) {
         L->nx0[k] = e.x0;
         L->flip[k] = 0;
     }
-    int strong = first_strong(codes, count);
+    // Icons do not set the paragraph direction: a line that opens with one
+    // follows its first strong letter.
+    int strong = -1;
+    for (int k = 0; k < count && strong < 0; ++k)
+        if (L->e[first + k].kind == kGlyph) strong = first_strong(&codes[k], 1);
     int para = strong == 0 ? 0 : 1;
     LineScratch s = {L->types, L->levels, L->order, L->width, L->gap};
     reorder_line(codes, L->x0, L->x1, count, para, s, L->nx0, L->flip);
@@ -304,17 +323,48 @@ static void draw_line(ThreadLog* L, int first, int count, Cpu* cpu) {
     }
 }
 
-static void replay(ThreadLog* L, Cpu* cpu) {
-    int n = L->n;
+static void draw_lines(ThreadLog* L, int end, Cpu* cpu) {
     int i = 0;
-    while (i < n) {
+    while (i < end) {
         int j = i + 1;
-        while (j < n && L->e[j].y == L->e[i].y) ++j;
+        while (j < end && L->e[j].y == L->e[i].y) ++j;
         draw_line(L, i, j - i, cpu);
         i = j;
     }
+}
+
+static void replay(ThreadLog* L, Cpu* cpu) {
+    draw_lines(L, L->n, cpu);
     L->n = 0;
     L->n_icons = 0;
+}
+
+// The log is full in the middle of a print: draw its finished lines now and
+// keep the line still being written, so nothing of this print is drawn
+// outside the replay path. A single line that fills the log is drawn as it is.
+static void make_room(ThreadLog* L, Cpu* cpu) {
+    int keep = L->n;
+    while (keep > 0 && L->e[keep - 1].y == L->e[L->n - 1].y) --keep;
+    L->defer = false;          // nested draws of the replay are not logged
+    L->replaying = true;
+    if (keep == 0) {
+        replay(L, cpu);
+    } else {
+        draw_lines(L, keep, cpu);
+        int m = 0, icons = 0;
+        for (int k = keep; k < L->n; ++k, ++m) {
+            L->e[m] = L->e[k];
+            memcpy(&L->snap[m], &L->snap[k], sizeof(Writer));
+            if (L->e[m].kind == kGlyph) continue;
+            if (L->e[m].icon != icons) L->icons[icons] = L->icons[L->e[m].icon];
+            L->e[m].icon = (u16)icons++;
+        }
+        L->n = m;
+        L->n_icons = icons;
+        if (L->n_icons >= kMaxIcons) replay(L, cpu);
+    }
+    L->replaying = false;
+    L->defer = true;
 }
 
 static bool has_arabic(const u16* s, s32 len) {
@@ -336,15 +386,14 @@ extern "C" int arabic_hook(Cpu* c, uint64_t site) {
         return 2;  // reader ret
     }
     if (site == GA(AR_GLYPH)) {
-        if (!line.defer || line.n >= kMaxElems) return 0;
+        if (!line.defer) return 0;
         // PrintImpl keeps the line Y in w25 before applying the glyph baseline.
         float x = rtl_print_glyph(c, (Writer*)c->x[0], c->x[1], c->x[25]);
         c->v[0] = 0;
         memcpy(&c->v[0], &x, sizeof x);
     } else if (site == GA(AR_TAG)) {
         PrintCtx* ctx = (PrintCtx*)c->x[2];
-        if (!line.defer || (u32)c->x[1] != 14 || !ctx->str || line.n >= kMaxElems ||
-            line.n_icons >= kMaxIcons) return 0;
+        if (!line.defer || (u32)c->x[1] != 14 || !ctx->str) return 0;
         c->x[0] = (u32)rtl_process(c, (void*)c->x[0], 14, ctx, c->x[8]);
     } else if (site >= GA(AR_FLUSH1) && site <= GA(AR_FLUSH8)) {
         if (!line.defer || *batch_count() >= 192) return 0;

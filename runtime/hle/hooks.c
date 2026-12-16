@@ -35,6 +35,7 @@ int rt_hook(Cpu *c, uint64_t site) {
         rt_mouselook_polar(c);
         return 0;
     }
+}
 
 // tools/patches.py's SS HD cheat sites: each keeps its own instruction when the menu's setting is off.
 int rt_ss_invincible(void) { return g_settings.cheat_invincible; }

@@ -230,17 +230,13 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
     // The item wheel (R held) takes the mouse as a right stick, with or without the sword gestures.
     const bool wheel = b.wheel && (c.camera || c.combat);
     const bool point = b.point && (c.camera || c.combat);
-    if (!c.combat) {
-        b = (MouseBtns){0};  // also lets the edge state fall back so a re-enable starts clean
-        m->queued_slash = false;
-        m->seq_n = m->seq_i = 0;
-        m->dragging = false;  // a drag cut short by turning combat off attacks with nothing
-    }
     bool lmb_edge = b.lmb && !m->lmb, lmb_release = !b.lmb && m->lmb;
     bool mmb_edge = b.mmb && !m->mmb, rmb_edge = b.rmb && !m->rmb;
     if (!c.combat) {
         b = (MouseBtns){0};  // also lets the edge state fall back so a re-enable starts clean
         m->queued_slash = false;
+        m->seq_n = m->seq_i = 0;
+        m->dragging = false;  // a drag cut short by turning combat off attacks with nothing
     }
     m->lmb = b.lmb;
     m->mmb = b.mmb;
@@ -267,7 +263,8 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
         // Aim / item wheel: motion since the last step moves a stick position clamped to the circle. 300 px = full
         // deflection when aiming; the wheel only needs a direction, so it takes MS_WHEEL_PX.
         const float k = c.sens * (float)MS_STICK / (wheel ? (float)MS_WHEEL_PX : 300.0f);
-    o.zl = o.r = b.rmb;
+        o.zl = o.r = b.rmb;
+    }
 
     if (b.aim) {
         // Aim: motion since the last step moves a stick position clamped to the circle. 300 px = full deflection.
@@ -368,12 +365,6 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
             } else {
                 m->thrust_until = now_ms + MS_THRUST_MS;
             }
-    if (now_ms >= m->flick_until && m->queued_slash) {
-        if (now_ms <= m->queued_until && now_ms >= m->thrust_until) {
-            m->flick_x = m->queued_x;
-            m->flick_y = m->queued_y;
-            m->flick_start = now_ms + MS_NEUTRAL_MS;
-            m->flick_until = m->flick_start + MS_FLICK_MS;
         }
         m->queued_slash = false;
     }

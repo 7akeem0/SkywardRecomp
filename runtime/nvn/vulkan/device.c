@@ -1612,7 +1612,6 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
                 strcpy(e[n].n, de->d_name); e[n].t = st.st_mtime; n++;
             }
             closedir(d);
-            }
         }
         g_window_shot_request[0] = 0;
     }

@@ -71,6 +71,8 @@ typedef struct {
     bool mouse_camera;   // the mouse turns the camera (runtime/hle/mouse_sword.h)
     bool mouse_combat;   // the mouse swings / aims the sword
     float mouse_sens;    // mouse sensitivity, 0.25..4.0
+    bool mouse_invert_x; // negate the mouse's horizontal camera motion
+    bool mouse_invert_y; // negate the mouse's vertical camera motion
     float mouse_deadzone;  // slash direction deadzone in px (MS_DEFAULT_DEADZONE 4.0, MS_MIN..MAX 2..32)
     float mouse_diag_snap; // diagonal snap ratio (MS_DEFAULT_DIAG_SNAP 0.4142, 0.25..0.80; higher = stricter diagonals)
     bool mouse_rmb_bash;   // RMB press triggers timed shield bash / parry pulse (LS click)

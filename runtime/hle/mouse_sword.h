@@ -39,6 +39,7 @@ typedef struct MouseSword {
     MouseSample ring[MS_RING];  // recent motion, newest at head-1; samples in the same ms are merged
     uint32_t head, count;
     float pend_x, pend_y;       // motion since the last step, for the aim position
+    float raw_dx, raw_dy;       // raw motion since the last drain, for native mouse look (no window, no stick)
     float aim_x, aim_y;         // aim stick, up = +y
     int32_t last_x, last_y;     // last slash direction, each -1/0/1, up = +y
     bool has_last;
@@ -141,6 +142,8 @@ static inline void mouse_sword_motion(MouseSword *m, float dx, float dy, uint64_
     dy = ms_clampf(dy, (float)MS_MAX_DELTA);
     m->pend_x += dx;
     m->pend_y += dy;
+    m->raw_dx += dx;
+    m->raw_dy += dy;
     if (m->count) {
         MouseSample *last = &m->ring[(m->head + MS_RING - 1) % MS_RING];
         if (last->ms == now_ms) {

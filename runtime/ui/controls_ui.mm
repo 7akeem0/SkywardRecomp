@@ -611,6 +611,12 @@ extern "C" void controls_tab_draw(float scale) {
     if (g_settings.mouse_camera || g_settings.mouse_combat)
         opt_slider("Mouse sensitivity", &g_settings.mouse_sens, 0.25f, 4.0f, 0.25f, 1.0f, "%.2f",
                    "How fast the mouse turns the camera and aims.");
+    if (g_settings.mouse_camera) {
+        opt_toggle("Invert mouse X", &g_settings.mouse_invert_x, false,
+                   "Flip the mouse's horizontal camera motion: right turns left and vice versa.");
+        opt_toggle("Invert mouse Y", &g_settings.mouse_invert_y, false,
+                   "Flip the mouse's vertical camera motion: up looks down and vice versa.");
+    }
     if (g_settings.mouse_combat) {
         opt_slider("Slash deadzone", &g_settings.mouse_deadzone, 2.0f, 32.0f, 1.0f, 4.0f, "%.0f px",
                    "How far the mouse must move before a slash goes that way. Raise it if small hand shakes change your "

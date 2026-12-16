@@ -747,6 +747,8 @@ void input_handle_event(const SDL_Event *e) {
 // that angle, 0 = right, 90 = up).
 static _Atomic uint64_t script_buttons;
 static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
+static _Atomic float script_mx, script_my;  // per-frame mouse motion fed to native mouse look in scripted runs
+int g_mouse_cam_on = 0;  // native mouse look active: camera integrator skips its blend smoothing
 
 // Tests of the bindings, through them like a real player:
 // LARECOMP_HOST_INPUT="frame:key:<SDL key name>:frames,frame:pad:<button>:frames,..." holds a host key / controller
@@ -957,6 +959,10 @@ void input_frame(uint64_t frame) {
         else if (!strcmp(name, "RSTICK_DOWN")) ry = -32767;
         else if (!strcmp(name, "RSTICK_LEFT")) rx = -32767;
         else if (!strcmp(name, "RSTICK_RIGHT")) rx = 32767;
+        else if (!strcmp(name, "MOUSE_R")) script_mx = 10;
+        else if (!strcmp(name, "MOUSE_L")) script_mx = -10;
+        else if (!strcmp(name, "MOUSE_U")) script_my = -10;
+        else if (!strcmp(name, "MOUSE_D")) script_my = 10;
         else if (!strncmp(name, "STICK_", 6) && name[6] >= '0' && name[6] <= '9') {
             double r = atoi(name + 6) * 3.14159265358979 / 180;
             lx = (int32_t)lround(cos(r) * 32767), ly = (int32_t)lround(sin(r) * 32767);
@@ -1029,6 +1035,23 @@ static void fill_state(Cpu *c) {
                        g_settings.mouse_deadzone, g_settings.mouse_diag_snap, g_settings.mouse_rmb_bash};
         uint64_t now = SDL_GetTicks();
         mo = mouse_sword_step(&mouse, mb, mc, now);
+        // Native mouse look: raw per-frame motion is applied 1:1 to the camera's input with the 50 ms smoothing
+        // window removed, so mouse motion reaches the camera's orientation integrator directly and unsmoothed.
+        g_mouse_cam_on = g_settings.mouse_camera;  // lets the camera integrator bypass its blend smoothing
+        if (g_settings.mouse_camera) {
+            float smx = script_mx, smy = script_my;
+            if (smx || smy) mouse_sword_motion(&mouse, smx, smy, now);
+            float dx = mouse.raw_dx, dy = mouse.raw_dy;
+            if (g_settings.mouse_invert_x) dx = -dx;
+            if (g_settings.mouse_invert_y) dy = -dy;
+            mouse.raw_dx = mouse.raw_dy = 0;
+            if (!mo.no_cam && (dx || dy)) {
+                float k = 655.0f * g_settings.mouse_sens;
+                float vx = dx * k, vy = dy * k;
+                mo.rx = vx > 32767 ? 32767 : vx < -32767 ? -32767 : vx;
+                mo.ry = vy > 32767 ? 32767 : vy < -32767 ? -32767 : vy;
+            }
+        }
         static bool thrust_was, bash_was;
         static uint64_t flick_seen;
         if (getenv("LARECOMP_INPUT")) {

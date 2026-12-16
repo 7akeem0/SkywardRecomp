@@ -49,12 +49,15 @@ static pthread_mutex_t mouse_lock = PTHREAD_MUTEX_INITIALIZER;
 static MouseSword mouse;
 static MouseBtns mouse_btns;
 static bool mouse_lmb_latch, mouse_mmb_latch;
+static _Atomic bool point_press;  // the sword pointing key went down since the last poll
+static bool point_toggled;        // "Pointing key toggles": pointing is on
 static void mouse_clear(void) {
     if (getenv("LARECOMP_INPUT")) LOG("[mouse] state reset (dragging=%d)\n", (int)mouse.dragging);
     pthread_mutex_lock(&mouse_lock);
     mouse_btns = (MouseBtns){0};
     mouse_lmb_latch = mouse_mmb_latch = false;
     mouse_sword_reset(&mouse);
+    point_toggled = false;
     pthread_mutex_unlock(&mouse_lock);
 }
 extern bool menu_input_captured(void);  // runtime/ui/menu.mm
@@ -661,6 +664,9 @@ void input_handle_event(const SDL_Event *e) {
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: {
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F9 && !e->key.repeat) g_debug_frame_request = 1;
         if (e->key.scancode < SDL_SCANCODE_COUNT) keys_down[e->key.scancode] = e->type == SDL_EVENT_KEY_DOWN;
+        if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && g_bind_key[BIND_POINT] &&
+            e->key.scancode == g_bind_key[BIND_POINT])
+            atomic_store(&point_press, true);
         uint64_t before = key_buttons;
         recompute_keyboard();
         uint64_t now = key_buttons;
@@ -1033,7 +1039,15 @@ static void fill_state(Cpu *c) {
         pthread_mutex_lock(&mouse_lock);
         MouseBtns mb = mouse_btns;
         mb.lmb |= mouse_lmb_latch, mb.mmb |= mouse_mmb_latch;
-        mb.wheel = ((held | tap | script_buttons) >> BTN_R) & 1;  // R held (key or pad): the item wheel is open
+        // R (the adventure pouch) or ZR (the equipment wheel) held: the mouse is the right stick
+        mb.wheel = ((held | tap | script_buttons) & ((1ull << BTN_R) | (1ull << BTN_ZR))) != 0;
+        {   // sword pointing: the key held, or switched on and off with each press
+            extern int game_in_play(void);  // runtime/hle/warp.c
+            const bool down = held_key(g_bind_key[BIND_POINT]);
+            if (atomic_exchange(&point_press, false) && g_settings.point_toggle) point_toggled = !point_toggled;
+            if (!g_settings.point_toggle || !game_in_play()) point_toggled = false;
+            mb.point = g_settings.point_toggle ? point_toggled : down;
+        }
         mouse_lmb_latch = mouse_mmb_latch = false;
         MouseCfg mc = {g_settings.mouse_camera, g_settings.mouse_combat, g_settings.mouse_sens,
                        g_settings.mouse_deadzone, g_settings.mouse_diag_snap, g_settings.mouse_rmb_bash};

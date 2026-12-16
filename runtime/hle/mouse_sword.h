@@ -12,6 +12,11 @@
 enum { MS_CAM_WINDOW_MS = 50, MS_SLASH_WINDOW_MS = 100, MS_NEUTRAL_MS = 33, MS_FLICK_MS = 70, MS_THRUST_MS = 60,
        MS_BASH_MS = 60, MS_BASH_COOLDOWN_MS = 220, MS_BUFFER_WINDOW_MS = 180,
        MS_SWING_LOCKOUT_MS = 250,  // after a flick or thrust: no camera (no synthesized L, no look) while it resolves
+       MS_ZIG_PX = 40,  // special moves: each back-and-forth stroke of the drag must be this long...
+       MS_ZIG_MAX_MS = 1000,  // ...and three of them made within this long (LMB down to LMB up)
+       MS_SEQ_REST_MS = 33,  // between the flicks of a special move the stick rests at centre this long
+       MS_POINT_PX = 200,  // sword pointing: this much mouse travel is full stick deflection (at sens 1)
+       MS_POINT_RAMP_MS = 300,  // the stick takes at least this long from centre to full (or back): faster reads as a swing
        MS_WHEEL_PX = 100,  // item wheel (R held): this much mouse travel is full stick deflection (at sens 1)
        MS_WHEEL_HOLD_MS = 40,  // after R comes up the stick stays put this long, so the game reads the item as chosen
        MS_SHIELD_LOCKOUT_MS = 250, // after a slash flick: the shield (R, with RMB held) stays down while the swing resolves
@@ -30,7 +35,8 @@ typedef enum {
     SWORD_DIR_DOWN, SWORD_DIR_DOWN_LEFT, SWORD_DIR_LEFT, SWORD_DIR_UP_LEFT
 } SwordDir;
 
-typedef struct { bool lmb, mmb, rmb, aim, wheel; } MouseBtns;  // aim = M4 held, wheel = R held (the item wheel is open)
+// aim = M4 held, wheel = R or ZR held (an item wheel is open), point = sword pointing mode (a held or toggled key)
+typedef struct { bool lmb, mmb, rmb, aim, wheel, point; } MouseBtns;
 // rmb_r: RMB also sends R. Off by default: in the game's button-only scheme R opens the Adventure Pouch; ZL alone targets.
 typedef struct { bool camera, combat; float sens; float deadzone_px; float diag_snap; bool rmb_bash; bool rmb_r; } MouseCfg;
 typedef struct {
@@ -44,6 +50,22 @@ typedef struct {
 } MouseOut;
 
 typedef struct { uint64_t ms; float dx, dy; } MouseSample;
+// One axis of a drag, counted in strokes: a stroke is a run of motion one way of at least MS_ZIG_PX, ended by the same
+// travel back (so left, right, left is three strokes, however far each goes beyond that).
+typedef struct { float p, base, ext; int dir, first, strokes; } MsZig;
+static inline void ms_zig_track(MsZig *z, float d) {
+    z->p += d;
+    if (z->dir == 0) {
+        if (z->p - z->base >= (float)MS_ZIG_PX) z->dir = z->first = 1, z->strokes = 1, z->ext = z->p;
+        else if (z->base - z->p >= (float)MS_ZIG_PX) z->dir = z->first = -1, z->strokes = 1, z->ext = z->p;
+    } else if (z->dir > 0) {
+        if (z->p > z->ext) z->ext = z->p;
+        else if (z->ext - z->p >= (float)MS_ZIG_PX) z->dir = -1, z->strokes++, z->ext = z->p;
+    } else {
+        if (z->p < z->ext) z->ext = z->p;
+        else if (z->p - z->ext >= (float)MS_ZIG_PX) z->dir = 1, z->strokes++, z->ext = z->p;
+    }
+}
 typedef struct MouseSword {
     MouseSample ring[MS_RING];  // recent motion, newest at head-1; samples in the same ms are merged
     uint32_t head, count;
@@ -52,10 +74,14 @@ typedef struct MouseSword {
                                 // step() clears it while no_look, so a drain after step sees nothing to turn by
     bool dragging;              // LMB is down and the drag line is being drawn
     float drag_x, drag_y;       // motion since the press (screen axes: mouse up = -y)
+    MsZig zig_x, zig_y;         // the same drag as strokes, for the special moves (spin attack, fatal blow)
+    int32_t seq_x[3], seq_y[3]; // the flicks of a special move in flight, each axis -1/0/1 (up = +y)
+    int seq_n, seq_i;           // how many, and which is next
     uint64_t press_ms;          // when step() saw the press
     // The last release, for the debug log (input.c, LARECOMP_INPUT): the drag line, the deadzone it was held to, how
     // long the press lasted and how many motion events it saw. rel_n counts releases.
     float rel_x, rel_y, rel_dz;
+    int rel_zx, rel_zy;         // strokes counted on each axis
     uint64_t rel_ms;
     uint32_t rel_n, drag_events;
     float aim_x, aim_y;         // aim stick, up = +y
@@ -63,6 +89,9 @@ typedef struct MouseSword {
     uint64_t flick_start, flick_until, thrust_until;  // the flick deflects from flick_start; before it the stick rests
     uint64_t bash_until, bash_cooldown_until;
     uint64_t wheel_until;       // the item wheel's stick is held until here (R just came up)
+    float point_x, point_y;     // sword pointing: the stick as the game gets it (it chases point_tx/ty at a limited speed)
+    float point_tx, point_ty;   // ... and where the mouse has put it
+    uint64_t point_ms;          // the last step in or ramping out of pointing mode
     bool queued_slash;
     int32_t queued_x, queued_y; // (0, 0) queued = a thrust
     uint64_t queued_until;
@@ -162,6 +191,8 @@ static inline void mouse_sword_motion(MouseSword *m, float dx, float dy, uint64_
     if (m->dragging) {
         m->drag_x += dx;
         m->drag_y += dy;
+        ms_zig_track(&m->zig_x, dx);
+        ms_zig_track(&m->zig_y, dy);
         m->drag_events++;
     }
     if (m->count) {
@@ -193,9 +224,11 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
 
     // The item wheel (R held) takes the mouse as a right stick, with or without the sword gestures.
     const bool wheel = b.wheel && (c.camera || c.combat);
+    const bool point = b.point && (c.camera || c.combat);
     if (!c.combat) {
         b = (MouseBtns){0};  // also lets the edge state fall back so a re-enable starts clean
         m->queued_slash = false;
+        m->seq_n = m->seq_i = 0;
         m->dragging = false;  // a drag cut short by turning combat off attacks with nothing
     }
     bool lmb_edge = b.lmb && !m->lmb, lmb_release = !b.lmb && m->lmb;
@@ -207,6 +240,7 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
     if (mmb_edge) {
         m->thrust_until = now_ms + MS_THRUST_MS;
         m->queued_slash = false;
+        m->seq_n = m->seq_i = 0;
         if (now_ms < m->flick_start) {
             m->flick_until = m->flick_start = 0;
         }
@@ -235,6 +269,7 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
         m->count = 0;  // the aim motion must not drive the camera once aim is released
         m->queued_slash = false;
         m->dragging = false;  // aiming owns LMB (use item): no drag, so no slash when it comes up
+        m->seq_n = m->seq_i = 0;
         o.rx = ms_i32(m->aim_x);
         o.ry = ms_i32(m->aim_y);
         o.no_cam = true;
@@ -256,8 +291,55 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
         o.no_cam = o.no_look = true;
         return o;
     }
+    // Sword pointing: the mouse moves a stick position (200 px = full), and the stick chases it at a limited speed. The
+    // game reads a fast stick as a swing, so the stick is never allowed to move that fast, in or out of the mode: held
+    // up it charges a skyward strike, held out it points the sword. The mouse buttons keep their other jobs (RMB
+    // targets), the camera and the sword gestures are off.
+    if (point || m->point_x != 0 || m->point_y != 0) {
+        uint64_t dt = m->point_ms && now_ms > m->point_ms ? now_ms - m->point_ms : 0;
+        if (dt > 50) dt = 50;
+        m->point_ms = now_ms;
+        if (point) {
+            const float k = c.sens * (float)MS_STICK / (float)MS_POINT_PX;
+            m->point_tx += m->pend_x * k;
+            m->point_ty -= m->pend_y * k;
+            const float len = ms_len(m->point_tx, m->point_ty);
+            if (len > (float)MS_STICK) {
+                m->point_tx *= (float)MS_STICK / len;
+                m->point_ty *= (float)MS_STICK / len;
+            }
+        } else {
+            m->point_tx = m->point_ty = 0;  // the mode ended: the stick eases back to centre
+        }
+        m->pend_x = m->pend_y = 0;
+        float ex = m->point_tx - m->point_x, ey = m->point_ty - m->point_y;
+        const float el = ms_len(ex, ey), step = (float)MS_STICK * (float)dt / (float)MS_POINT_RAMP_MS;
+        if (el <= step) {
+            m->point_x = m->point_tx;
+            m->point_y = m->point_ty;
+        } else {
+            m->point_x += ex * step / el;
+            m->point_y += ey * step / el;
+        }
+        m->dragging = m->queued_slash = false;
+        m->count = 0;
+        m->aim_x = m->aim_y = 0;
+        m->raw_dx = m->raw_dy = 0;
+        o.rx = ms_i32(m->point_x);
+        o.ry = ms_i32(m->point_y);
+        o.no_cam = o.no_look = true;
+        if (!point && m->point_x == 0 && m->point_y == 0) m->point_ms = 0;
+        return o;
+    }
     m->aim_x = m->aim_y = m->pend_x = m->pend_y = 0;
 
+    if (m->seq_i < m->seq_n && now_ms >= m->flick_until) {  // the next flick of a special move
+        m->flick_x = m->seq_x[m->seq_i];
+        m->flick_y = m->seq_y[m->seq_i];
+        m->seq_i++;
+        m->flick_start = m->flick_until + MS_SEQ_REST_MS;
+        m->flick_until = m->flick_start + MS_FLICK_MS;
+    }
     if (now_ms >= m->flick_until && m->queued_slash) {
         if (now_ms <= m->queued_until && now_ms >= m->thrust_until) {
             if (m->queued_x || m->queued_y) {
@@ -278,15 +360,33 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
     if (lmb_edge) {
         m->dragging = true;
         m->drag_x = m->drag_y = 0;
+        m->zig_x = m->zig_y = (MsZig){0};
         m->drag_events = 0;
         m->press_ms = now_ms;
     }
     if (lmb_release && m->dragging) {
         m->dragging = false;
         m->rel_x = m->drag_x, m->rel_y = m->drag_y, m->rel_dz = dz, m->rel_ms = now_ms - m->press_ms, m->rel_n++;
+        m->rel_zx = m->zig_x.strokes, m->rel_zy = m->zig_y.strokes;
         int32_t sx, sy;
         ms_dir_vec(ms_resolve_dir(m->drag_x, m->drag_y, dz, snap), &sx, &sy);
-        if (now_ms < m->flick_until) {
+        // Special moves: three quick strokes back and forth. Along the screen is the spin attack, up and down is the
+        // fatal blow (the game checks that you are targeting); each stroke is one flick, in the order drawn.
+        const bool zigged = now_ms - m->press_ms <= MS_ZIG_MAX_MS && now_ms >= m->flick_until;
+        const bool zx = zigged && m->zig_x.strokes >= 3 && m->zig_x.strokes > m->zig_y.strokes;
+        const bool zy = zigged && m->zig_y.strokes >= 3 && m->zig_y.strokes > m->zig_x.strokes;
+        if (zx || zy) {
+            for (int i = 0; i < 3; i++) {
+                const int alt = (i & 1) ? -1 : 1;
+                m->seq_x[i] = zx ? m->zig_x.first * alt : 0;
+                m->seq_y[i] = zy ? -m->zig_y.first * alt : 0;  // (mouse up is -y, stick up is +y)
+            }
+            m->flick_x = m->seq_x[0];
+            m->flick_y = m->seq_y[0];
+            m->seq_n = 3, m->seq_i = 1;
+            m->flick_start = now_ms + MS_NEUTRAL_MS;
+            m->flick_until = m->flick_start + MS_FLICK_MS;
+        } else if (now_ms < m->flick_until) {
             m->queued_slash = true;  // a swing still in flight: buffer this one (a thrust is (0, 0))
             m->queued_x = sx;
             m->queued_y = sy;

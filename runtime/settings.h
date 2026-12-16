@@ -76,6 +76,7 @@ typedef struct {
     float mouse_deadzone;  // slash direction deadzone in px (MS_DEFAULT_DEADZONE 4.0, MS_MIN..MAX 2..32)
     float mouse_diag_snap; // diagonal snap ratio (MS_DEFAULT_DIAG_SNAP 0.4142, 0.25..0.80; higher = stricter diagonals)
     bool mouse_rmb_bash;   // RMB press triggers timed shield bash / parry pulse (LS click)
+    bool point_toggle;     // the sword pointing key toggles the mode instead of holding it
     float lstick_deadzone; // left pad stick: radial deadzone as a share of the range (0..0.5, runtime/stick.h)
     float rstick_deadzone; // right pad stick: the same
     float stick_outer_range;  // radius mapped to full stick output (0.7..1.0; a worn stick saturates sooner)

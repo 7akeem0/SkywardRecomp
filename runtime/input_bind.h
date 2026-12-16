@@ -20,6 +20,7 @@ enum {
     BIND_PAD_COUNT,                                      // controller: the 16 buttons (its sticks stay the sticks)
     BIND_LS_UP = BIND_PAD_COUNT, BIND_LS_DOWN, BIND_LS_LEFT, BIND_LS_RIGHT,
     BIND_RS_UP, BIND_RS_DOWN, BIND_RS_LEFT, BIND_RS_RIGHT,
+    BIND_POINT,                                          // keyboard only, not a Switch input: the mouse's sword pointing mode
     BIND_KEY_COUNT                                       // keyboard: buttons + both sticks
 };
 enum { BIND_DEV_PAD, BIND_DEV_KEY };

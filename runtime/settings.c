@@ -246,6 +246,7 @@ void settings_reset_controls(void) {  // (what the player measured - stick centr
     s->motion_controls = d->motion_controls, s->motion_sens = d->motion_sens, s->gyro_aim = d->gyro_aim, s->gyro_sens = d->gyro_sens, s->prompts = d->prompts;
     s->mouse_camera = d->mouse_camera, s->mouse_combat = d->mouse_combat, s->mouse_deadzone = d->mouse_deadzone;
     s->mouse_diag_snap = d->mouse_diag_snap, s->mouse_rmb_bash = d->mouse_rmb_bash, s->mouse_sens = d->mouse_sens;
+    s->point_toggle = d->point_toggle;
     s->mouse_invert_x = d->mouse_invert_x, s->mouse_invert_y = d->mouse_invert_y;
     s->rumble = d->rumble, s->rumble_strength = d->rumble_strength, s->zr_attack = d->zr_attack;
 }
@@ -368,6 +369,7 @@ void settings_load(void) {
         else if (!strcmp(key, "mouse_deadzone")) g_settings.mouse_deadzone = (float)atof(val);
         else if (!strcmp(key, "mouse_diag_snap")) g_settings.mouse_diag_snap = (float)atof(val);
         else if (!strcmp(key, "mouse_rmb_bash")) g_settings.mouse_rmb_bash = atoi(val) != 0;
+        else if (!strcmp(key, "point_toggle")) g_settings.point_toggle = atoi(val) != 0;
         else if (!strcmp(key, "lstick_deadzone")) g_settings.lstick_deadzone = (float)atof(val), have_lstick = true;
         else if (!strcmp(key, "rstick_deadzone")) g_settings.rstick_deadzone = (float)atof(val), have_rstick = true;
         else if (!strcmp(key, "stick_outer_range")) g_settings.stick_outer_range = (float)atof(val);
@@ -523,6 +525,7 @@ void settings_save(void) {
     fprintf(f, "mouse_deadzone = %.1f\nmouse_diag_snap = %.2f\nmouse_rmb_bash = %d\n", g_settings.mouse_deadzone,
             g_settings.mouse_diag_snap, g_settings.mouse_rmb_bash);
     fprintf(f, "mouse_invert_x = %d\nmouse_invert_y = %d\n", g_settings.mouse_invert_x, g_settings.mouse_invert_y);
+    fprintf(f, "point_toggle = %d\n", g_settings.point_toggle);
     fprintf(f, "lstick_deadzone = %.2f\n", g_settings.lstick_deadzone);
     fprintf(f, "rstick_deadzone = %.2f\n", g_settings.rstick_deadzone);
     fprintf(f, "stick_outer_range = %.2f\n", g_settings.stick_outer_range);

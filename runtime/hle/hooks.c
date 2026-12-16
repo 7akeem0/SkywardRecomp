@@ -8,6 +8,7 @@
 #include "../rt.h"
 #include "../settings.h"
 #include "ss_cheats.h"
+#include <math.h>
 
 // Native mouse look (tools/patches.py HOOKS at 0x7000b55eb0, f_7000b51e38's polar->position conversion). The frame's
 // mouse motion (g_mouse_dyaw/g_mouse_dpitch, fed by runtime/hle/input.c, zeroed here) is added to the stack pitch/yaw
@@ -16,25 +17,20 @@
 extern float g_mouse_dyaw, g_mouse_dpitch;  // runtime/hle/input.c
 extern int game_in_play(void);              // runtime/hle/warp.c
 
-// Mouselook polar injection at f_7000b51e38's L_7000b55eb0 (the polar->position conversion). The function works in
-// distance/pitch/yaw on the stack (sp+0x158/0x15c/0x160); adding the frame's mouse delta here, before the conversion,
-// persists (next frame re-derives angles from the written position) with no easing applied to it.
+extern void mouse_look_take(float *dyaw, float *dpitch);  // runtime/hle/input.c
 static void rt_mouselook_polar(Cpu *c) {
-    if (!game_in_play()) { g_mouse_dyaw = g_mouse_dpitch = 0; return; }  // clear stale deltas off-play so no jump on return
+    float dyaw, dpitch;
+    mouse_look_take(&dyaw, &dpitch);  // (always: off-play deltas are dropped, so nothing jumps on return)
+    if (!game_in_play()) return;
     float *pitch = (float *)(uintptr_t)(c->sp + 0x15c);
     float *yaw   = (float *)(uintptr_t)(c->sp + 0x160);
-    *yaw   = remainderf(*yaw + g_mouse_dyaw * 57.29578f, 360.0f);
-    *pitch = fmaxf(-60.0f, fminf(60.0f, *pitch + g_mouse_dpitch * 57.29578f));
-    g_mouse_dyaw = g_mouse_dpitch = 0;
+    *yaw   = remainderf(*yaw + dyaw * 57.29578f, 360.0f);
+    *pitch = fmaxf(-60.0f, fminf(60.0f, *pitch + dpitch * 57.29578f));
 }
 
-// SS has no hook sites yet (tools/patches.py HOOKS is empty): a new one gets its own name in the patch table and a
-// case here.
 int rt_hook(Cpu *c, uint64_t site) {
-    if (site == 0x7000b55eb0ull) {  // MOUSELOOK_POLAR_SITE: add mouse pitch/yaw before f_7000b51e38's polar->position
-        rt_mouselook_polar(c);
-        return 0;
-    }
+    if (site == 0x7000b55eb0ull) rt_mouselook_polar(c);  // MOUSELOOK_POLAR_SITE
+    return 0;                                            // (the old version fell off the end for any other site)
 }
 
 // tools/patches.py's SS HD cheat sites: each keeps its own instruction when the menu's setting is off.

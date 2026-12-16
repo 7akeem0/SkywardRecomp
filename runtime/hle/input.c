@@ -49,7 +49,7 @@ static pthread_mutex_t mouse_lock = PTHREAD_MUTEX_INITIALIZER;
 static MouseSword mouse;
 static MouseBtns mouse_btns;
 static bool mouse_lmb_latch, mouse_mmb_latch;
-static _Atomic bool point_press;  // the sword pointing key went down since the last poll
+static _Atomic unsigned point_presses;  // presses of the sword pointing key since the last poll
 static bool point_toggled;        // "Pointing key toggles": pointing is on
 static void mouse_clear(void) {
     if (getenv("LARECOMP_INPUT")) LOG("[mouse] state reset (dragging=%d)\n", (int)mouse.dragging);
@@ -58,6 +58,7 @@ static void mouse_clear(void) {
     mouse_lmb_latch = mouse_mmb_latch = false;
     mouse_sword_reset(&mouse);
     point_toggled = false;
+    atomic_store(&point_presses, 0);
     pthread_mutex_unlock(&mouse_lock);
 }
 extern bool menu_input_captured(void);  // runtime/ui/menu.mm
@@ -665,8 +666,8 @@ void input_handle_event(const SDL_Event *e) {
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F9 && !e->key.repeat) g_debug_frame_request = 1;
         if (e->key.scancode < SDL_SCANCODE_COUNT) keys_down[e->key.scancode] = e->type == SDL_EVENT_KEY_DOWN;
         if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && g_bind_key[BIND_POINT] &&
-            e->key.scancode == g_bind_key[BIND_POINT])
-            atomic_store(&point_press, true);
+            e->key.scancode == g_bind_key[BIND_POINT] && !menu_input_captured())
+            atomic_fetch_add(&point_presses, 1);
         uint64_t before = key_buttons;
         recompute_keyboard();
         uint64_t now = key_buttons;
@@ -756,7 +757,19 @@ void input_handle_event(const SDL_Event *e) {
 static _Atomic uint64_t script_buttons;
 static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
 static _Atomic float script_mx, script_my;  // per-frame mouse motion fed to native mouse look in scripted runs
-float g_mouse_dyaw, g_mouse_dpitch;  // per-frame mouse yaw/pitch (rad) for the camera hook; zeroed on consumption
+static pthread_mutex_t look_lock = PTHREAD_MUTEX_INITIALIZER;
+static float look_yaw, look_pitch;  // mouse yaw / pitch (rad) waiting for the camera hook
+void mouse_look_add(float dyaw, float dpitch) {
+    pthread_mutex_lock(&look_lock);
+    look_yaw += dyaw, look_pitch += dpitch;
+    pthread_mutex_unlock(&look_lock);
+}
+void mouse_look_take(float *dyaw, float *dpitch) {  // read and clear in one step
+    pthread_mutex_lock(&look_lock);
+    *dyaw = look_yaw, *dpitch = look_pitch;
+    look_yaw = look_pitch = 0;
+    pthread_mutex_unlock(&look_lock);
+}
 
 // Tests of the bindings, through them like a real player:
 // LARECOMP_HOST_INPUT="frame:key:<SDL key name>:frames,frame:pad:<button>:frames,..." holds a host key / controller
@@ -1045,7 +1058,8 @@ static void fill_state(Cpu *c) {
         {   // sword pointing: the key held, or switched on and off with each press
             extern int game_in_play(void);  // runtime/hle/warp.c
             const bool down = held_key(g_bind_key[BIND_POINT]);
-            if (atomic_exchange(&point_press, false) && g_settings.point_toggle) point_toggled = !point_toggled;
+            const unsigned presses = atomic_exchange(&point_presses, 0);
+            if (g_settings.point_toggle && (presses & 1)) point_toggled = !point_toggled;
             if (!g_settings.point_toggle || !game_in_play()) point_toggled = false;
             mb.point = g_settings.point_toggle ? point_toggled : down;
         }
@@ -1068,8 +1082,7 @@ static void fill_state(Cpu *c) {
             // they become the camera position. The old virtual-right-stick emulation is removed.
             if (!scripted_run()) {
                 float k = 0.0017f * g_settings.mouse_sens;  // rad per pixel at sens 1 (~5.9 deg / 100 px; 0.8x of 0.002125)
-                g_mouse_dyaw += dx * k;
-                g_mouse_dpitch += dy * k;
+                mouse_look_add(dx * k, dy * k);
             }
         }
         else {
@@ -1113,8 +1126,7 @@ static void fill_state(Cpu *c) {
     int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly) + script_ly);
     // The mouse's camera velocity is a camera only through Free Camera's synthesized L (added in that block below, or
     // dropped): on its own it is a raw right stick, a sword swing. Flick / aim output (no_cam) passes as it is.
-    const int32_t mcam_x = mo.no_cam ? 0 : mo.rx, mcam_y = mo.no_cam ? 0 : mo.ry;
-    const int32_t msword_x = mo.no_cam ? mo.rx : 0, msword_y = mo.no_cam ? mo.ry : 0;
+    const int32_t msword_x = mo.rx, msword_y = mo.ry;  // flick / aim / wheel / pointing; no camera stick any more
     int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx) + script_rx + msword_x), ry = clamp_axis((menu ? 0 : key_ry + pad_ry) + script_ry + msword_y);
     if (!menu && g_settings.motion_controls && SDL_GetTicks() < atomic_load(&gyro_flick_until)) {
         rx = clamp_axis(rx + atomic_load(&gyro_fx));
@@ -1171,14 +1183,12 @@ static void fill_state(Cpu *c) {
         if (hold_off) b &= ~(1ull << BTN_L);  // held L: withhold it so the stick swings the sword
         // Camera off or those buttons held: only skip synthesis, vanilla L + right stick still works.
         const bool synth_off = !free_cam_on || hold_off || r_held || zl_held || zr_held || mo.no_cam;
-        const bool mouse_cam = !synth_off && (mcam_x || mcam_y);  // the mouse turns the camera at any speed (no 8000 gate)
-        if (mouse_cam) rx = clamp_axis(rx + mcam_x), ry = clamp_axis(ry + mcam_y);
+        const bool mouse_cam = !synth_off && mo.look;  // the mouse only holds L: the native look turns the camera
         if (!synth_off && (mouse_cam || abs(rx) > 8000 || abs(ry) > 8000)) {
             b |= 1ull << BTN_L;
             const float sens = g_settings.free_cam_sens;
             rx = clamp_axis((int32_t)(rx * sens));
             ry = clamp_axis((int32_t)(ry * sens));
-            if (mouse_cam) ms_camera_floor(&rx, &ry, mcam_x, mcam_y);  // a slow mouse still reads as a real deflection
         }
     } else {
         free_cam_on = true;  // re-enabling the setting starts with the camera active

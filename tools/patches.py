@@ -240,4 +240,11 @@ if SS_GAME_SPEED_SITE:
 # This branch likely also serves event and map cameras, so gating must happen in hooks.c (not done yet).
 # Address is for one game version only, 1.0.1.
 MOUSELOOK_ORBIT_SITE = 0x7000b65300
-HOOKS[MOUSELOOK_ORBIT_SITE] = (0xf9006e6e, [], 'mouselook orbit (updateView, active-camera branch)')
+# Removed: the orbit hook (post-wall-check position orbit) and the cam+0x38 angle hooks (eased) are replaced by
+# MOUSELOOK_POLAR_SITE below, which injects before f_7000b51e38's polar->position conversion (no easing, persists).
+
+# Mouselook polar injection: f_7000b51e38 works in distance/pitch/yaw on the stack (sp+0x158/0x15c/0x160) and at
+# L_7000b55eb0 converts them back to the camera position (cam+0x3c). Adding the frame's mouse delta here (before the
+# conversion) persists across frames with no easing applied.
+MOUSELOOK_POLAR_SITE = 0x7000b55eb0
+HOOKS[MOUSELOOK_POLAR_SITE] = (0x529f46a8, [], 'mouselook: pitch/yaw before polar to position')

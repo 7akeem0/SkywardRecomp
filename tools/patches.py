@@ -1,7 +1,8 @@
 """Per-instruction replacements applied by gen.py (guest address -> function(gen, addr) returning C code).
 
 Only SS HD's own sites: the frame controller (frame rate setting), the culling aspects (ultrawide) and the cheat
-sites. HOOKS (site -> (instruction word, jump targets, what for): gen.py emits rt_hook, runtime/hle/hooks.c) is empty.
+sites. HOOKS (site -> (instruction word, jump targets, what for): gen.py emits rt_hook, runtime/hle/hooks.c) holds
+the native mouselook orbit hook.
 """
 import struct
 from game_addresses import ADDRESS as A
@@ -231,3 +232,14 @@ if SS_HIT_RANGE_SITE:
     PATCHES[SS_HIT_RANGE_SITE] = _ss_hit_range
 if SS_GAME_SPEED_SITE:
     PATCHES[SS_GAME_SPEED_SITE] = _ss_game_speed
+
+
+# Native mouse look: the camera manager's updateView (f_7000b65268) copies the active camera's view into its context
+# (position at ctx+192..200, target at ctx+204..212). Its two branches merge at 0x7000b65304 (the first angle-
+# derivation instruction, `fmov s0, s11`); the last instruction of the active-camera branch is 0x7000b65300
+# (`str x14, [x19, #0xd8]`), which the pending-view (scripted/transition) branch jumps over. The hook sits there and
+# orbits the copied position around the target by the frame's accumulated mouse yaw/pitch (g_mouse_dyaw/
+# g_mouse_dpitch, fed by runtime/hle/input.c, consumed by runtime/hle/hooks.c), so only the live gameplay camera is
+# orbited; it replaces the old virtual-right-stick mouselook emulation.
+MOUSELOOK_ORBIT_SITE = 0x7000b65300
+HOOKS[MOUSELOOK_ORBIT_SITE] = (0xf9006e6e, [], 'mouselook orbit (updateView, active-camera branch)')

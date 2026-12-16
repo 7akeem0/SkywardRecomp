@@ -749,6 +749,7 @@ static _Atomic uint64_t script_buttons;
 static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
 static _Atomic float script_mx, script_my;  // per-frame mouse motion fed to native mouse look in scripted runs
 int g_mouse_cam_on = 0;  // native mouse look active: camera integrator skips its blend smoothing
+float g_mouse_dyaw, g_mouse_dpitch;  // per-frame mouse yaw/pitch (rad) for the camera hook; zeroed on consumption
 
 // Tests of the bindings, through them like a real player:
 // LARECOMP_HOST_INPUT="frame:key:<SDL key name>:frames,frame:pad:<button>:frames,..." holds a host key / controller
@@ -1045,11 +1046,13 @@ static void fill_state(Cpu *c) {
             if (g_settings.mouse_invert_x) dx = -dx;
             if (g_settings.mouse_invert_y) dy = -dy;
             mouse.raw_dx = mouse.raw_dy = 0;
-            if (!mo.no_cam && (dx || dy)) {
-                float k = 655.0f * g_settings.mouse_sens;
-                float vx = dx * k, vy = dy * k;
-                mo.rx = vx > 32767 ? 32767 : vx < -32767 ? -32767 : vx;
-                mo.ry = vy > 32767 ? 32767 : vy < -32767 ? -32767 : vy;
+            // Native mouselook: the frame's motion becomes yaw/pitch for the camera hook (0x7000b65300,
+            // runtime/hle/hooks.c), which orbits the game's own look-at camera. The old virtual-right-stick
+            // emulation (which wrote mo.rx/mo.ry -> pad +24/+28) is removed so the two do not stack.
+            if (!scripted_run()) {
+                float k = 0.002125f * g_settings.mouse_sens;  // rad per pixel at sens 1 (~6 deg / 100 px; 0.85x of 0.0025)
+                g_mouse_dyaw += dx * k;
+                g_mouse_dpitch += dy * k;
             }
         }
         static bool thrust_was, bash_was;

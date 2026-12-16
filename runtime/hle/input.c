@@ -50,6 +50,7 @@ static MouseSword mouse;
 static MouseBtns mouse_btns;
 static bool mouse_lmb_latch, mouse_mmb_latch;
 static void mouse_clear(void) {
+    if (getenv("LARECOMP_INPUT")) LOG("[mouse] state reset (dragging=%d)\n", (int)mouse.dragging);
     pthread_mutex_lock(&mouse_lock);
     mouse_btns = (MouseBtns){0};
     mouse_lmb_latch = mouse_mmb_latch = false;
@@ -684,6 +685,7 @@ void input_handle_event(const SDL_Event *e) {
         break;
     }
     case SDL_EVENT_WINDOW_FOCUS_LOST:  // (a button released elsewhere would stay held)
+        if (getenv("LARECOMP_INPUT")) LOG("[mouse] window focus lost\n");
         mouse_clear();
         break;
     case SDL_EVENT_GAMEPAD_ADDED:
@@ -1031,6 +1033,7 @@ static void fill_state(Cpu *c) {
         pthread_mutex_lock(&mouse_lock);
         MouseBtns mb = mouse_btns;
         mb.lmb |= mouse_lmb_latch, mb.mmb |= mouse_mmb_latch;
+        mb.wheel = ((held | tap | script_buttons) >> BTN_R) & 1;  // R held (key or pad): the item wheel is open
         mouse_lmb_latch = mouse_mmb_latch = false;
         MouseCfg mc = {g_settings.mouse_camera, g_settings.mouse_combat, g_settings.mouse_sens,
                        g_settings.mouse_deadzone, g_settings.mouse_diag_snap, g_settings.mouse_rmb_bash};
@@ -1062,6 +1065,20 @@ static void fill_state(Cpu *c) {
             if (mouse.flick_until != flick_seen && now < mouse.flick_until) LOG("[mouse] slash dir=(%d,%d)\n", (int)mouse.flick_x, (int)mouse.flick_y);
         }
         thrust_was = mo.rstick_click, bash_was = mo.lstick_click, flick_seen = mouse.flick_until;
+
+        // mouse sword tests
+        static uint32_t rel_seen;
+        if (getenv("LARECOMP_INPUT")) {
+            if (mouse.rel_n < rel_seen) rel_seen = 0;  // the state was reset since
+            if (mouse.rel_n > rel_seen) {
+                rel_seen = mouse.rel_n;
+                float len = ms_len(mouse.rel_x, mouse.rel_y);
+                LOG("[mouse] release drag=(%.1f,%.1f) len=%.1f deadzone=%.1f held=%llums events=%u -> %s\n",
+                    mouse.rel_x, mouse.rel_y, len, mouse.rel_dz, (unsigned long long)mouse.rel_ms,
+                    (unsigned)mouse.drag_events, len < mouse.rel_dz ? "thrust" : "slash");
+            }
+        }
+
         if (mc.combat && mb.aim) mo.zl = true;  // (aiming is assumed to need ZL: unverified, Task 7)
         pthread_mutex_unlock(&mouse_lock);
     }
@@ -1157,6 +1174,17 @@ static void fill_state(Cpu *c) {
     *(int32_t *)(s + 20) = ly;
     *(int32_t *)(s + 24) = rx;
     *(int32_t *)(s + 28) = ry;
+
+    if (getenv("LARECOMP_INPUT")) {
+        static uint64_t last_poll;
+        uint64_t t = SDL_GetTicks();
+        if (t + 150 >= mouse.flick_start && t <= mouse.flick_until + 150)
+            LOG("[pad] t=%+lld rx=%d ry=%d L=%d ZL=%d R=%d gap=%llums\n", (long long)t - (long long)mouse.flick_start,
+                rx, ry, (int)((b >> BTN_L) & 1), (int)((b >> BTN_ZL) & 1), (int)((b >> BTN_R) & 1),
+                (unsigned long long)(t - last_poll));
+        last_poll = t;
+    }
+
     *(uint32_t *)(s + 32) = 1;  // IsConnected
 }
 

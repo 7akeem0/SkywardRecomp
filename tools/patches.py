@@ -2,7 +2,7 @@
 
 Only SS HD's own sites: the frame controller (frame rate setting), the culling aspects (ultrawide) and the cheat
 sites. HOOKS (site -> (instruction word, jump targets, what for): gen.py emits rt_hook, runtime/hle/hooks.c) holds
-the native mouselook orbit hook.
+the native mouselook hook.
 """
 import struct
 from game_addresses import ADDRESS as A
@@ -234,16 +234,7 @@ if SS_GAME_SPEED_SITE:
     PATCHES[SS_GAME_SPEED_SITE] = _ss_game_speed
 
 
-# Mouse look: f_7000b65268 (updateView) copies a camera's view into its context (position ctx+192, target ctx+204).
-# The hook runs before the last instruction of the active-camera branch (str x14, [x19, #0xd8]; does not touch
-# position/target) and orbits position around target by g_mouse_dyaw/dpitch (input.c -> hooks.c).
-# This branch likely also serves event and map cameras, so gating must happen in hooks.c (not done yet).
-# Address is for one game version only, 1.0.1.
-MOUSELOOK_ORBIT_SITE = 0x7000b65300
-# Removed: the orbit hook (post-wall-check position orbit) and the cam+0x38 angle hooks (eased) are replaced by
-# MOUSELOOK_POLAR_SITE below, which injects before f_7000b51e38's polar->position conversion (no easing, persists).
-
-# Mouselook polar injection: f_7000b51e38 works in distance/pitch/yaw on the stack (sp+0x158/0x15c/0x160) and at
+# Mouselook polar injection (game version 1.0.1 only): f_7000b51e38 works in distance/pitch/yaw on the stack (sp+0x158/0x15c/0x160) and at
 # L_7000b55eb0 converts them back to the camera position (cam+0x3c). Adding the frame's mouse delta here (before the
 # conversion) persists across frames with no easing applied.
 MOUSELOOK_POLAR_SITE = 0x7000b55eb0

@@ -748,7 +748,6 @@ void input_handle_event(const SDL_Event *e) {
 static _Atomic uint64_t script_buttons;
 static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
 static _Atomic float script_mx, script_my;  // per-frame mouse motion fed to native mouse look in scripted runs
-int g_mouse_cam_on = 0;  // native mouse look active: camera integrator skips its blend smoothing
 float g_mouse_dyaw, g_mouse_dpitch;  // per-frame mouse yaw/pitch (rad) for the camera hook; zeroed on consumption
 
 // Tests of the bindings, through them like a real player:
@@ -1037,9 +1036,8 @@ static void fill_state(Cpu *c) {
                        g_settings.mouse_deadzone, g_settings.mouse_diag_snap, g_settings.mouse_rmb_bash};
         uint64_t now = SDL_GetTicks();
         mo = mouse_sword_step(&mouse, mb, mc, now);
-        // Native mouse look: raw per-frame motion is applied 1:1 to the camera's input with the 50 ms smoothing
-        // window removed, so mouse motion reaches the camera's orientation integrator directly and unsmoothed.
-        g_mouse_cam_on = g_settings.mouse_camera;  // lets the camera integrator bypass its blend smoothing
+        // Native mouse look: raw per-frame motion (no 50 ms smoothing window) becomes g_mouse_dyaw/dpitch,
+        // consumed by rt_mouselook_polar at the camera's polar->position conversion (hooks.c).
         if (g_settings.mouse_camera) {
             float smx = script_mx, smy = script_my;
             if (smx || smy) mouse_sword_motion(&mouse, smx, smy, now);
@@ -1142,19 +1140,12 @@ static void fill_state(Cpu *c) {
         const bool synth_off = !free_cam_on || hold_off || r_held || zl_held || zr_held || mo.no_cam;
         const bool mouse_cam = !synth_off && (mcam_x || mcam_y);  // the mouse turns the camera at any speed (no 8000 gate)
         if (mouse_cam) rx = clamp_axis(rx + mcam_x), ry = clamp_axis(ry + mcam_y);
-        bool lsyn = false;
         if (!synth_off && (mouse_cam || abs(rx) > 8000 || abs(ry) > 8000)) {
-            lsyn = true;
             b |= 1ull << BTN_L;
             const float sens = g_settings.free_cam_sens;
             rx = clamp_axis((int32_t)(rx * sens));
             ry = clamp_axis((int32_t)(ry * sens));
             if (mouse_cam) ms_camera_floor(&rx, &ry, mcam_x, mcam_y);  // a slow mouse still reads as a real deflection
-        }
-        static uint64_t fc_log_ms;  // rate-limited free-cam engagement probe (rx/ry + whether L was synthesized)
-        if (getenv("LARECOMP_INPUT") && SDL_GetTicks() - fc_log_ms >= 1000) {
-            fc_log_ms = SDL_GetTicks();
-            LOG("[freecam-probe] rx=%d ry=%d lsyn=%d free_cam_on=%d synth_off=%d\n", rx, ry, (int)lsyn, (int)free_cam_on, (int)synth_off);
         }
     } else {
         free_cam_on = true;  // re-enabling the setting starts with the camera active

@@ -1047,11 +1047,11 @@ static void fill_state(Cpu *c) {
             if (g_settings.mouse_invert_x) dx = -dx;
             if (g_settings.mouse_invert_y) dy = -dy;
             mouse.raw_dx = mouse.raw_dy = 0;
-            // Native mouselook: the frame's motion becomes yaw/pitch for the camera hook (0x7000b65300,
-            // runtime/hle/hooks.c), which orbits the game's own look-at camera. The old virtual-right-stick
-            // emulation (which wrote mo.rx/mo.ry -> pad +24/+28) is removed so the two do not stack.
+            // Native mouselook: the frame's motion becomes yaw/pitch for the camera hook (0x7000b55eb0,
+            // runtime/hle/hooks.c rt_mouselook_polar), added to the game's own polar angles before
+            // they become the camera position. The old virtual-right-stick emulation is removed.
             if (!scripted_run()) {
-                float k = 0.002125f * g_settings.mouse_sens;  // rad per pixel at sens 1 (~6 deg / 100 px; 0.85x of 0.0025)
+                float k = 0.0017f * g_settings.mouse_sens;  // rad per pixel at sens 1 (~5.9 deg / 100 px; 0.8x of 0.002125)
                 g_mouse_dyaw += dx * k;
                 g_mouse_dpitch += dy * k;
             }

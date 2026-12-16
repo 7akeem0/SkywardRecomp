@@ -19,6 +19,9 @@ static const int16_t k_kbm_key[BIND_KEY_COUNT] = {
     [BIND_DOWN] = SDL_SCANCODE_TAB,      // inventory
     [BIND_LS_UP] = SDL_SCANCODE_W, [BIND_LS_DOWN] = SDL_SCANCODE_S,
     [BIND_LS_LEFT] = SDL_SCANCODE_A, [BIND_LS_RIGHT] = SDL_SCANCODE_D,
+<<<<<<< HEAD
     [BIND_POINT] = SDL_SCANCODE_G,       // sword pointing (the mouse holds the sword out; see mouse_sword.h)
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
     // everything else (right stick click, R, ZL, d-pad but Down, right stick) stays unbound: the mouse drives those
 };

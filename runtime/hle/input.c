@@ -49,15 +49,22 @@ static pthread_mutex_t mouse_lock = PTHREAD_MUTEX_INITIALIZER;
 static MouseSword mouse;
 static MouseBtns mouse_btns;
 static bool mouse_lmb_latch, mouse_mmb_latch;
+<<<<<<< HEAD
 static _Atomic bool point_press;  // the sword pointing key went down since the last poll
 static bool point_toggled;        // "Pointing key toggles": pointing is on
 static void mouse_clear(void) {
     if (getenv("LARECOMP_INPUT")) LOG("[mouse] state reset (dragging=%d)\n", (int)mouse.dragging);
+=======
+static void mouse_clear(void) {
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
     pthread_mutex_lock(&mouse_lock);
     mouse_btns = (MouseBtns){0};
     mouse_lmb_latch = mouse_mmb_latch = false;
     mouse_sword_reset(&mouse);
+<<<<<<< HEAD
     point_toggled = false;
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
     pthread_mutex_unlock(&mouse_lock);
 }
 extern bool menu_input_captured(void);  // runtime/ui/menu.mm
@@ -664,9 +671,12 @@ void input_handle_event(const SDL_Event *e) {
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: {
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F9 && !e->key.repeat) g_debug_frame_request = 1;
         if (e->key.scancode < SDL_SCANCODE_COUNT) keys_down[e->key.scancode] = e->type == SDL_EVENT_KEY_DOWN;
+<<<<<<< HEAD
         if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && g_bind_key[BIND_POINT] &&
             e->key.scancode == g_bind_key[BIND_POINT])
             atomic_store(&point_press, true);
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
         uint64_t before = key_buttons;
         recompute_keyboard();
         uint64_t now = key_buttons;
@@ -691,7 +701,10 @@ void input_handle_event(const SDL_Event *e) {
         break;
     }
     case SDL_EVENT_WINDOW_FOCUS_LOST:  // (a button released elsewhere would stay held)
+<<<<<<< HEAD
         if (getenv("LARECOMP_INPUT")) LOG("[mouse] window focus lost\n");
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
         mouse_clear();
         break;
     case SDL_EVENT_GAMEPAD_ADDED:
@@ -755,8 +768,11 @@ void input_handle_event(const SDL_Event *e) {
 // that angle, 0 = right, 90 = up).
 static _Atomic uint64_t script_buttons;
 static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
+<<<<<<< HEAD
 static _Atomic float script_mx, script_my;  // per-frame mouse motion fed to native mouse look in scripted runs
 float g_mouse_dyaw, g_mouse_dpitch;  // per-frame mouse yaw/pitch (rad) for the camera hook; zeroed on consumption
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
 
 // Tests of the bindings, through them like a real player:
 // LARECOMP_HOST_INPUT="frame:key:<SDL key name>:frames,frame:pad:<button>:frames,..." holds a host key / controller
@@ -955,7 +971,10 @@ void input_frame(uint64_t frame) {
     static char buf[16384];  // (long scripted sessions: the perf walk is ~4 KB)
     snprintf(buf, sizeof buf, "%s", spec);
     for (char *tok = strtok(buf, ","); tok; tok = strtok(NULL, ",")) {
+<<<<<<< HEAD
         if (!strncmp(tok, "frame:", 6)) tok += 6;  // the documented "frame:" prefix is optional: "frame:1800:A:10" = "1800:A:10"
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
         unsigned long start = 0, len = 10;
         char name[32] = "";
         if (sscanf(tok, "%lu:%31[A-Z_0-9]:%lu", &start, name, &len) < 2) continue;
@@ -968,10 +987,13 @@ void input_frame(uint64_t frame) {
         else if (!strcmp(name, "RSTICK_DOWN")) ry = -32767;
         else if (!strcmp(name, "RSTICK_LEFT")) rx = -32767;
         else if (!strcmp(name, "RSTICK_RIGHT")) rx = 32767;
+<<<<<<< HEAD
         else if (!strcmp(name, "MOUSE_R")) script_mx = 10;
         else if (!strcmp(name, "MOUSE_L")) script_mx = -10;
         else if (!strcmp(name, "MOUSE_U")) script_my = -10;
         else if (!strcmp(name, "MOUSE_D")) script_my = 10;
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
         else if (!strncmp(name, "STICK_", 6) && name[6] >= '0' && name[6] <= '9') {
             double r = atoi(name + 6) * 3.14159265358979 / 180;
             lx = (int32_t)lround(cos(r) * 32767), ly = (int32_t)lround(sin(r) * 32767);
@@ -1039,6 +1061,7 @@ static void fill_state(Cpu *c) {
         pthread_mutex_lock(&mouse_lock);
         MouseBtns mb = mouse_btns;
         mb.lmb |= mouse_lmb_latch, mb.mmb |= mouse_mmb_latch;
+<<<<<<< HEAD
         // R (the adventure pouch) or ZR (the equipment wheel) held: the mouse is the right stick
         mb.wheel = ((held | tap | script_buttons) & ((1ull << BTN_R) | (1ull << BTN_ZR))) != 0;
         {   // sword pointing: the key held, or switched on and off with each press
@@ -1048,11 +1071,14 @@ static void fill_state(Cpu *c) {
             if (!g_settings.point_toggle || !game_in_play()) point_toggled = false;
             mb.point = g_settings.point_toggle ? point_toggled : down;
         }
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
         mouse_lmb_latch = mouse_mmb_latch = false;
         MouseCfg mc = {g_settings.mouse_camera, g_settings.mouse_combat, g_settings.mouse_sens,
                        g_settings.mouse_deadzone, g_settings.mouse_diag_snap, g_settings.mouse_rmb_bash};
         uint64_t now = SDL_GetTicks();
         mo = mouse_sword_step(&mouse, mb, mc, now);
+<<<<<<< HEAD
         // Native mouse look: raw per-frame motion (no 50 ms smoothing window) becomes g_mouse_dyaw/dpitch,
         // consumed by rt_mouselook_polar at the camera's polar->position conversion (hooks.c).
         if (g_settings.mouse_camera) {
@@ -1071,6 +1097,8 @@ static void fill_state(Cpu *c) {
                 g_mouse_dpitch += dy * k;
             }
         }
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
         static bool thrust_was, bash_was;
         static uint64_t flick_seen;
         if (getenv("LARECOMP_INPUT")) {
@@ -1079,6 +1107,7 @@ static void fill_state(Cpu *c) {
             if (mouse.flick_until != flick_seen && now < mouse.flick_until) LOG("[mouse] slash dir=(%d,%d)\n", (int)mouse.flick_x, (int)mouse.flick_y);
         }
         thrust_was = mo.rstick_click, bash_was = mo.lstick_click, flick_seen = mouse.flick_until;
+<<<<<<< HEAD
 
         // mouse sword tests
         static uint32_t rel_seen;
@@ -1093,6 +1122,8 @@ static void fill_state(Cpu *c) {
             }
         }
 
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
         if (mc.combat && mb.aim) mo.zl = true;  // (aiming is assumed to need ZL: unverified, Task 7)
         pthread_mutex_unlock(&mouse_lock);
     }
@@ -1188,6 +1219,7 @@ static void fill_state(Cpu *c) {
     *(int32_t *)(s + 20) = ly;
     *(int32_t *)(s + 24) = rx;
     *(int32_t *)(s + 28) = ry;
+<<<<<<< HEAD
 
     if (getenv("LARECOMP_INPUT")) {
         static uint64_t last_poll;
@@ -1199,6 +1231,8 @@ static void fill_state(Cpu *c) {
         last_poll = t;
     }
 
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
     *(uint32_t *)(s + 32) = 1;  // IsConnected
 }
 

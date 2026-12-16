@@ -71,12 +71,18 @@ typedef struct {
     bool mouse_camera;   // the mouse turns the camera (runtime/hle/mouse_sword.h)
     bool mouse_combat;   // the mouse swings / aims the sword
     float mouse_sens;    // mouse sensitivity, 0.25..4.0
+<<<<<<< HEAD
     bool mouse_invert_x; // negate the mouse's horizontal camera motion
     bool mouse_invert_y; // negate the mouse's vertical camera motion
     float mouse_deadzone;  // slash direction deadzone in px (MS_DEFAULT_DEADZONE 4.0, MS_MIN..MAX 2..32)
     float mouse_diag_snap; // diagonal snap ratio (MS_DEFAULT_DIAG_SNAP 0.4142, 0.25..0.80; higher = stricter diagonals)
     bool mouse_rmb_bash;   // RMB press triggers timed shield bash / parry pulse (LS click)
     bool point_toggle;     // the sword pointing key toggles the mode instead of holding it
+=======
+    float mouse_deadzone;  // slash direction deadzone in px (MS_DEFAULT_DEADZONE 4.0, MS_MIN..MAX 2..32)
+    float mouse_diag_snap; // diagonal snap ratio (MS_DEFAULT_DIAG_SNAP 0.4142, 0.25..0.80; higher = stricter diagonals)
+    bool mouse_rmb_bash;   // RMB press triggers timed shield bash / parry pulse (LS click)
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
     float lstick_deadzone; // left pad stick: radial deadzone as a share of the range (0..0.5, runtime/stick.h)
     float rstick_deadzone; // right pad stick: the same
     float stick_outer_range;  // radius mapped to full stick output (0.7..1.0; a worn stick saturates sooner)

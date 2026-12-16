@@ -1,8 +1,12 @@
 """Per-instruction replacements applied by gen.py (guest address -> function(gen, addr) returning C code).
 
 Only SS HD's own sites: the frame controller (frame rate setting), the culling aspects (ultrawide) and the cheat
+<<<<<<< HEAD
 sites. HOOKS (site -> (instruction word, jump targets, what for): gen.py emits rt_hook, runtime/hle/hooks.c) holds
 the native mouselook hook.
+=======
+sites. HOOKS (site -> (instruction word, jump targets, what for): gen.py emits rt_hook, runtime/hle/hooks.c) is empty.
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
 """
 import struct
 from game_addresses import ADDRESS as A
@@ -232,6 +236,7 @@ if SS_HIT_RANGE_SITE:
     PATCHES[SS_HIT_RANGE_SITE] = _ss_hit_range
 if SS_GAME_SPEED_SITE:
     PATCHES[SS_GAME_SPEED_SITE] = _ss_game_speed
+<<<<<<< HEAD
 
 
 # Mouselook polar injection (game version 1.0.1 only): f_7000b51e38 works in distance/pitch/yaw on the stack (sp+0x158/0x15c/0x160) and at
@@ -239,3 +244,5 @@ if SS_GAME_SPEED_SITE:
 # conversion) persists across frames with no easing applied.
 MOUSELOOK_POLAR_SITE = 0x7000b55eb0
 HOOKS[MOUSELOOK_POLAR_SITE] = (0x529f46a8, [], 'mouselook: pitch/yaw before polar to position')
+=======
+>>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a

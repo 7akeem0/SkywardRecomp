@@ -234,12 +234,10 @@ if SS_GAME_SPEED_SITE:
     PATCHES[SS_GAME_SPEED_SITE] = _ss_game_speed
 
 
-# Native mouse look: the camera manager's updateView (f_7000b65268) copies the active camera's view into its context
-# (position at ctx+192..200, target at ctx+204..212). Its two branches merge at 0x7000b65304 (the first angle-
-# derivation instruction, `fmov s0, s11`); the last instruction of the active-camera branch is 0x7000b65300
-# (`str x14, [x19, #0xd8]`), which the pending-view (scripted/transition) branch jumps over. The hook sits there and
-# orbits the copied position around the target by the frame's accumulated mouse yaw/pitch (g_mouse_dyaw/
-# g_mouse_dpitch, fed by runtime/hle/input.c, consumed by runtime/hle/hooks.c), so only the live gameplay camera is
-# orbited; it replaces the old virtual-right-stick mouselook emulation.
+# Mouse look: f_7000b65268 (updateView) copies a camera's view into its context (position ctx+192, target ctx+204).
+# The hook runs before the last instruction of the active-camera branch (str x14, [x19, #0xd8]; does not touch
+# position/target) and orbits position around target by g_mouse_dyaw/dpitch (input.c -> hooks.c).
+# This branch likely also serves event and map cameras, so gating must happen in hooks.c (not done yet).
+# Address is for one game version only, 1.0.1.
 MOUSELOOK_ORBIT_SITE = 0x7000b65300
 HOOKS[MOUSELOOK_ORBIT_SITE] = (0xf9006e6e, [], 'mouselook orbit (updateView, active-camera branch)')

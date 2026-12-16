@@ -948,6 +948,7 @@ void input_frame(uint64_t frame) {
     static char buf[16384];  // (long scripted sessions: the perf walk is ~4 KB)
     snprintf(buf, sizeof buf, "%s", spec);
     for (char *tok = strtok(buf, ","); tok; tok = strtok(NULL, ",")) {
+        if (!strncmp(tok, "frame:", 6)) tok += 6;  // the documented "frame:" prefix is optional: "frame:1800:A:10" = "1800:A:10"
         unsigned long start = 0, len = 10;
         char name[32] = "";
         if (sscanf(tok, "%lu:%31[A-Z_0-9]:%lu", &start, name, &len) < 2) continue;
@@ -1141,12 +1142,19 @@ static void fill_state(Cpu *c) {
         const bool synth_off = !free_cam_on || hold_off || r_held || zl_held || zr_held || mo.no_cam;
         const bool mouse_cam = !synth_off && (mcam_x || mcam_y);  // the mouse turns the camera at any speed (no 8000 gate)
         if (mouse_cam) rx = clamp_axis(rx + mcam_x), ry = clamp_axis(ry + mcam_y);
+        bool lsyn = false;
         if (!synth_off && (mouse_cam || abs(rx) > 8000 || abs(ry) > 8000)) {
+            lsyn = true;
             b |= 1ull << BTN_L;
             const float sens = g_settings.free_cam_sens;
             rx = clamp_axis((int32_t)(rx * sens));
             ry = clamp_axis((int32_t)(ry * sens));
             if (mouse_cam) ms_camera_floor(&rx, &ry, mcam_x, mcam_y);  // a slow mouse still reads as a real deflection
+        }
+        static uint64_t fc_log_ms;  // rate-limited free-cam engagement probe (rx/ry + whether L was synthesized)
+        if (getenv("LARECOMP_INPUT") && SDL_GetTicks() - fc_log_ms >= 1000) {
+            fc_log_ms = SDL_GetTicks();
+            LOG("[freecam-probe] rx=%d ry=%d lsyn=%d free_cam_on=%d synth_off=%d\n", rx, ry, (int)lsyn, (int)free_cam_on, (int)synth_off);
         }
     } else {
         free_cam_on = true;  // re-enabling the setting starts with the camera active

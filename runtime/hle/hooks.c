@@ -19,18 +19,33 @@
 // here) so the camera turns 1:1 with the mouse. The angle derivation after the merge reads the position through its
 // register copies (x8 = ctx+192, x10 = ctx+200), so those get the new bits too.
 extern float g_mouse_dyaw, g_mouse_dpitch;  // runtime/hle/input.c
+extern int game_in_play(void);              // runtime/hle/warp.c
 
 // The view is re-copied from the camera object every frame, so the orbit angles persist here (the per-frame
 // g_mouse_dyaw/dpitch globals are only transport: zeroed after consumption).
 static float ml_yaw, ml_pitch;
 
+// Gate: orbit only the main gameplay camera. f_7000b65268 (updateView) picks the camera it copies from the active
+// index - a sign-extended int32 at ctx+0xf98 - through the pointer array at ctx+0xf78 (x8 = ctx + idx*8, then
+// x0 = LD64(x8+0xf78)); at the hook site x19 is still that ctx. Index 0 = main gameplay camera, 2 = event camera,
+// 3 = map (decomp). Off-gameplay (title, file select) or another camera: discard the transport deltas and reset
+// the persistent angles so the camera doesn't jump when it comes back.
 static void rt_mouselook_orbit(Cpu *c) {
+    int32_t cam_idx = *(const int32_t *)(uintptr_t)(c->x[19] + 0xf98);
+    int gated = !game_in_play() || cam_idx != 0;
+    static long ncall;  // rate-limited liveness log (one line per 300 hook calls)
+    if ((ncall++ % 300) == 0)
+        LOG("[mouselook] hook hit ctx=%p cam=%d %s yaw=%g pitch=%g\n", (void *)c->x[19], cam_idx,
+            gated ? "gated" : "orbit", ml_yaw, ml_pitch);
+    if (gated) {
+        g_mouse_dyaw = g_mouse_dpitch = 0;
+        ml_yaw = ml_pitch = 0;
+        return;
+    }
     ml_yaw += g_mouse_dyaw;
     ml_pitch += g_mouse_dpitch;
     g_mouse_dyaw = g_mouse_dpitch = 0;
     float yaw = ml_yaw, pitch = ml_pitch;
-    static long ncall;  // rate-limited liveness log (one line per 300 hook calls)
-    if ((ncall++ % 300) == 0) LOG("[mouselook] hook hit ctx=%p yaw=%g pitch=%g\n", (void *)c->x[19], yaw, pitch);
     if (!(yaw || pitch)) return;
     float *ctx = (float *)(uintptr_t)c->x[19];
     float *pos = ctx + 48, *tgt = ctx + 51;  // ctx+192, ctx+204

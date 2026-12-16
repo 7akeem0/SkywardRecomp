@@ -7,11 +7,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-<<<<<<< HEAD
 #include <dirent.h>
 #include <time.h>
-=======
->>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
 
 #include "../../paths.h"
 #include "../../rt.h"  // (HEAP_MAX: lazy_heap_predicted)
@@ -1594,10 +1591,9 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         // a series (SCREENSHOT_FROM) runs on until LARECOMP_WINDOW_SHOT exits
         if (getenv("LARECOMP_EXIT_AFTER_SHOT") && !shot_from) exit_after_shot();
     }
-<<<<<<< HEAD
     extern char g_window_shot_request[256];  // input script's shot step (runtime/hle/input.c): save the next frame here
     if (g_window_shot_request[0]) {
-        // shots land in LARECOMP_SHOT_DIR (default build/), kept as a 15-file rotating buffer
+        // shots land in LARECOMP_SHOT_DIR (default build/)
         const char *sd = getenv("LARECOMP_SHOT_DIR"); sd = (sd && *sd) ? sd : "build";
         const char *base = strrchr(g_window_shot_request, '/'); base = base ? base + 1 : g_window_shot_request;
         char spath[300]; snprintf(spath, sizeof spath, "%s/%s", sd, base);
@@ -1616,20 +1612,10 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
                 strcpy(e[n].n, de->d_name); e[n].t = st.st_mtime; n++;
             }
             closedir(d);
-            if (n > 15) {  // oldest first, drop everything past the cap
-                for (int i = 0; i < n - 1; i++)
-                    for (int j = i + 1; j < n; j++)
-                        if (e[j].t < e[i].t) { typeof(e[0]) tmp = e[i]; e[i] = e[j]; e[j] = tmp; }
-                for (int i = 0; i < n - 15; i++) {
-                    char fp[512]; snprintf(fp, sizeof fp, "%s/%s", sd, e[i].n);
-                    unlink(fp);
-                }
             }
         }
         g_window_shot_request[0] = 0;
     }
-=======
->>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
     double now = SDL_GetTicks() / 1000.0;
     static double fps_iv = -1, prev_present, max_gap;
     if (fps_iv < 0) fps_iv = getenv("LARECOMP_FPS_INTERVAL") ? atof(getenv("LARECOMP_FPS_INTERVAL")) : 2.0;

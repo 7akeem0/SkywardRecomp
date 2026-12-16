@@ -52,11 +52,6 @@ static int cat_rows(int cat, bool pad, Bind *out) {
         if (!pad) add(BIND_LS_UP, "Up"), add(BIND_LS_DOWN, "Dn"), add(BIND_LS_LEFT, "Lft"), add(BIND_LS_RIGHT, "Rgt");
         add(BIND_RSTICK, "Press", "Right stick");
         if (!pad) add(BIND_RS_UP, "Up"), add(BIND_RS_DOWN, "Dn"), add(BIND_RS_LEFT, "Lft"), add(BIND_RS_RIGHT, "Rgt");
-<<<<<<< HEAD
-        // (the mouse holds the sword out while this key is held, or after it is pressed with "Pointing key toggles" on)
-        if (!pad) add(BIND_POINT, "Key", "Sword pointing (mouse)");
-=======
->>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
         break;
     case CAT_DPAD: add(BIND_UP, "Up"), add(BIND_DOWN, "Dn"), add(BIND_LEFT, "Lft"), add(BIND_RIGHT, "Rgt"); break;
     }
@@ -610,18 +605,13 @@ extern "C" void controls_tab_draw(float scale) {
                    "The mouse turns the camera. Needs Free camera look, so it is switched on with this."))
         if (g_settings.mouse_camera) g_settings.free_cam = true;
     opt_toggle("Mouse combat", &g_settings.mouse_combat, false,
-<<<<<<< HEAD
                 "Hold left click and drag, then let go to slash that way (a click without a drag thrusts). Middle click "
                 "thrusts, right click targets, the side button aims.");
-=======
-               "Left click slashes, middle click thrusts, right click raises the shield, side button aims.");
->>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
     // (the options of a switch are shown only while it is on: no greyed-out rows with a reason under each)
     opt_indent(1);
     if (g_settings.mouse_camera || g_settings.mouse_combat)
         opt_slider("Mouse sensitivity", &g_settings.mouse_sens, 0.25f, 4.0f, 0.25f, 1.0f, "%.2f",
                    "How fast the mouse turns the camera and aims.");
-<<<<<<< HEAD
     if (g_settings.mouse_camera) {
         opt_toggle("Invert mouse X", &g_settings.mouse_invert_x, false,
                    "Flip the mouse's horizontal camera motion: right turns left and vice versa.");
@@ -637,14 +627,6 @@ extern "C" void controls_tab_draw(float scale) {
         opt_toggle("Pointing key toggles", &g_settings.point_toggle, false,
             "The Sword pointing key (Controls, Sticks) switches pointing on and off instead of working while held. "
             "While it is on the mouse holds the sword in a direction: up charges a skyward strike.");
-=======
-    if (g_settings.mouse_combat) {
-        opt_slider("Slash deadzone", &g_settings.mouse_deadzone, 2.0f, 32.0f, 1.0f, 4.0f, "%.0f px",
-                   "How far the mouse must move before a slash goes that way. Raise it if small hand shakes change your "
-                   "slash.");
-        opt_slider("Diagonal snap", &g_settings.mouse_diag_snap, 0.25f, 0.80f, 0.05f, 0.4142f, "%.2f",
-                   "Raise it to get fewer accidental diagonal slashes: up, down, left and right win more often.");
->>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
         opt_toggle("RMB shield bash", &g_settings.mouse_rmb_bash, false,
                    "A new right click also bashes with the shield while you hold the shield up. Off: right click only "
                    "raises the shield and targets.");

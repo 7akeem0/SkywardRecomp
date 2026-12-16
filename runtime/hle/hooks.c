@@ -4,19 +4,11 @@
 //
 // rt_hook returns 0: run the site's own instruction, 1: the hook did it all, 2..: jump to the site's targets
 // (HOOKS[site][1], in order).
-<<<<<<< HEAD
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-=======
->>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
 #include "../cpu.h"
 #include "../rt.h"
 #include "../settings.h"
 #include "ss_cheats.h"
 
-<<<<<<< HEAD
 // Native mouse look (tools/patches.py HOOKS at 0x7000b55eb0, f_7000b51e38's polar->position conversion). The frame's
 // mouse motion (g_mouse_dyaw/g_mouse_dpitch, fed by runtime/hle/input.c, zeroed here) is added to the stack pitch/yaw
 // before they are converted to the camera position, so it turns the camera 1:1 with no easing and persists across
@@ -36,19 +28,13 @@ static void rt_mouselook_polar(Cpu *c) {
     g_mouse_dyaw = g_mouse_dpitch = 0;
 }
 
+// SS has no hook sites yet (tools/patches.py HOOKS is empty): a new one gets its own name in the patch table and a
+// case here.
 int rt_hook(Cpu *c, uint64_t site) {
     if (site == 0x7000b55eb0ull) {  // MOUSELOOK_POLAR_SITE: add mouse pitch/yaw before f_7000b51e38's polar->position
         rt_mouselook_polar(c);
         return 0;
     }
-=======
-// SS has no hook sites yet (tools/patches.py HOOKS is empty): a new one gets its own name in the patch table and a
-// case here.
-int rt_hook(Cpu *c, uint64_t site) {
-    (void)c, (void)site;
->>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
-    return 0;
-}
 
 // tools/patches.py's SS HD cheat sites: each keeps its own instruction when the menu's setting is off.
 int rt_ss_invincible(void) { return g_settings.cheat_invincible; }

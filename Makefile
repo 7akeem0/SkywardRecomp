@@ -95,11 +95,7 @@ endif
 FX_OBJ   := $(patsubst third_party/%.cpp,$(B)/third_party/%.o,$(FX_SRC))
 RT_HDRS  := $(wildcard runtime/*.h runtime/game_addresses/*.h) $(wildcard runtime/platform/*.h) $(wildcard runtime/mods/*.h) \
             $(wildcard runtime/nvn/*.h) $(wildcard runtime/nvn/maxwell/*.h) $(wildcard runtime/nvn/vulkan/*.h) \
-<<<<<<< HEAD
             $(wildcard runtime/nvn/vulkan/reshade/*.h) $(wildcard runtime/ui/*.h) $(wildcard runtime/renhdrum/*.h) $(wildcard runtime/hle/*.h) $(FX_HDRS)
-=======
-            $(wildcard runtime/nvn/vulkan/reshade/*.h) $(wildcard runtime/ui/*.h) $(wildcard runtime/renhdrum/*.h) runtime/hle/ss_cheats.h $(FX_HDRS)
->>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
 UI_SRC   := $(wildcard runtime/ui/*.mm)
 UI_OBJ   := $(patsubst runtime/%.mm,$(B)/rt/%.o,$(UI_SRC))
 IMGUI_OBJ := $(B)/imgui/imgui.o $(B)/imgui/imgui_draw.o $(B)/imgui/imgui_tables.o $(B)/imgui/imgui_widgets.o \
@@ -533,11 +529,7 @@ appimage:
 appimages:
 	tools/linux/appimage.sh x86_64
 	tools/linux/appimage.sh aarch64
-<<<<<<< HEAD
 .PHONY: tools-venv dmg all gen gen-helper gen-objs runtime-objs deps deps-windows app dist appimage appimages test_texpack test_audio_downmix test_fatal_timeout test_mouse_drag
-=======
-.PHONY: tools-venv dmg all gen gen-helper gen-objs runtime-objs deps deps-windows app dist appimage appimages test_texpack test_audio_downmix test_fatal_timeout
->>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
 
 build/test_shaders: tools/test_shaders.m runtime/nvn/maxwell/translate.c runtime/nvn/maxwell/shader.h
 	clang -O1 -fobjc-arc -framework Metal -framework Foundation -o $@ tools/test_shaders.m runtime/nvn/maxwell/translate.c
@@ -551,14 +543,10 @@ test_audio_downmix:
 test_fatal_timeout:
 	python3 tools/test_fatal_timeout.py
 
-<<<<<<< HEAD
 test_mouse_drag:
 	mkdir -p build
 	clang -O1 -std=gnu11 -Wall -I. -Iruntime -o build/test_mouse_drag tools/test_mouse_drag.c
 	./build/test_mouse_drag
-
-=======
->>>>>>> 34c9c211c7e01db86fbddb2811e9f2e249f8bb3a
 test_texpack:
 	mkdir -p build
 	clang -O1 -std=c11 -Wall -I. -Iruntime -Iruntime/nvn -o build/test_xxh3_128 tools/test_xxh3_128.c runtime/nvn/xxh3_128.c

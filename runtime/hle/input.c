@@ -1090,8 +1090,8 @@ static void fill_state(Cpu *c) {
                 if (!isfinite(msens) || msens <= 0.0f) {
                     msens = 1.0f;
                 }
-                //clamp sensitivity at 10.0
-                msens = msens < 10.0 ? msens : 10.0
+                //clamp sensitivity at 4.0
+                msens = msens < 4.0 ? msens : 4.0;
                 float k = 0.0017f * msens;  // rad per pixel at sens 1 (~5.9 deg / 100 px; 0.8x of 0.002125)
                 mouse_look_add(dx * k, dy * k);
             }

@@ -7,8 +7,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <dirent.h>
-#include <time.h>
 
 #include "../../paths.h"
 #include "../../rt.h"  // (HEAP_MAX: lazy_heap_predicted)
@@ -1597,25 +1595,12 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         const char *sd = getenv("LARECOMP_SHOT_DIR"); sd = (sd && *sd) ? sd : "build";
         const char *base = strrchr(g_window_shot_request, '/'); base = base ? base + 1 : g_window_shot_request;
         char spath[300]; snprintf(spath, sizeof spath, "%s/%s", sd, base);
-        renderer_save_texture_tex(b, spath);
-        DIR *d = opendir(sd);
-        if (d) {
-            static struct { char n[256]; time_t t; } e[256]; int n = 0;
-            struct dirent *de;
-            while (n < 256 && (de = readdir(d))) {
-                if (de->d_name[0] == '.') continue;
-                size_t l = strlen(de->d_name);
-                if (l < 5 || strcmp(de->d_name + l - 4, ".png")) continue;
-                char fp[512]; snprintf(fp, sizeof fp, "%s/%s", sd, de->d_name);
-                struct stat st;
-                if (stat(fp, &st)) continue;
-                strcpy(e[n].n, de->d_name); e[n].t = st.st_mtime; n++;
-            }
-            closedir(d);
-        }
-        else {
-            LOG("Failed to open screenshot directory at %s - is it protected?", sd)
-        }
+        mkdir(sd, 0755);  // (like the frame series above; fails harmlessly when it exists)
+        // (the save below reports nothing itself: say why a shot never lands)
+        if (access(sd, W_OK))
+            LOG("[shot] cannot write screenshots to %s - does it exist, and is it protected?\n", sd);
+        else
+            renderer_save_texture_tex(b, spath);
         g_window_shot_request[0] = 0;
     }
     double now = SDL_GetTicks() / 1000.0;

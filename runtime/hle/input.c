@@ -1085,7 +1085,14 @@ static void fill_state(Cpu *c) {
             // The motion turns the camera through the hook: added to the game's own polar angles before they become
             // the camera position.
             if (!scripted_run()) {
-                float k = 0.0017f * g_settings.mouse_sens;  // rad per pixel at sens 1 (~5.9 deg / 100 px; 0.8x of 0.002125)
+                float msens = g_settings.mouse_sens;
+                //validate mouse sensitivity as a real and non-negative float
+                if (!isfinite(msens) || msens <= 0.0f) {
+                    msens = 1.0f;
+                }
+                //clamp sensitivity at 10.0
+                msens = msens < 10.0 ? msens : 10.0
+                float k = 0.0017f * msens;  // rad per pixel at sens 1 (~5.9 deg / 100 px; 0.8x of 0.002125)
                 mouse_look_add(dx * k, dy * k);
             }
         }

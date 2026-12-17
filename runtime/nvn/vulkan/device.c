@@ -1613,6 +1613,9 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
             }
             closedir(d);
         }
+        else {
+            LOG("Failed to open screenshot directory at %s - is it protected?", sd)
+        }
         g_window_shot_request[0] = 0;
     }
     double now = SDL_GetTicks() / 1000.0;

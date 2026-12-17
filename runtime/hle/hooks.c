@@ -9,28 +9,39 @@
 #include "../settings.h"
 #include "ss_cheats.h"
 #include <math.h>
+#include <stdlib.h>
 
-// Native mouse look (tools/patches.py HOOKS at 0x7000b55eb0, f_7000b51e38's polar->position conversion). The frame's
-// mouse motion (g_mouse_dyaw/g_mouse_dpitch, fed by runtime/hle/input.c, zeroed here) is added to the stack pitch/yaw
-// before they are converted to the camera position, so it turns the camera 1:1 with no easing and persists across
-// frames (next frame re-derives the angles from the written position).
-extern float g_mouse_dyaw, g_mouse_dpitch;  // runtime/hle/input.c
-extern int game_in_play(void);              // runtime/hle/warp.c
-
+// Native mouse look (tools/patches.py HOOKS at 0x7000b55eb0, f_7000b51e38's polar->position conversion). The mouse
+// motion built up since the last frame (taken from runtime/hle/input.c) is added to the stack pitch/yaw before they are
+// converted to the camera position, so it turns the camera 1:1 with no easing and persists across frames (next frame
+// re-derives the angles from the written position).
 extern void mouse_look_take(float *dyaw, float *dpitch);  // runtime/hle/input.c
+extern void mouse_look_hook_ran(void);                    // runtime/hle/input.c: the camera is in the mode this hook turns
+extern int game_in_play(void);                            // runtime/hle/warp.c
+
 static void rt_mouselook_polar(Cpu *c) {
+    static int off = -1;
+    if (off < 0) off = getenv("LARECOMP_NO_MOUSELOOK") != NULL;  // (to tell whether this hook is what a camera problem is)
+    if (off) return;
     float dyaw, dpitch;
     mouse_look_take(&dyaw, &dpitch);  // (always: off-play deltas are dropped, so nothing jumps on return)
     if (!game_in_play()) return;
+    mouse_look_hook_ran();            // (input.c sends the mouse as a stick instead whenever this is not running)
+    if (dyaw == 0.0f && dpitch == 0.0f) return;  // nothing to add: the game's own angles are left exactly as they are
     float *pitch = (float *)(uintptr_t)(c->sp + 0x15c);
     float *yaw   = (float *)(uintptr_t)(c->sp + 0x160);
-    *yaw   = remainderf(*yaw + dyaw * 57.29578f, 360.0f);
-    *pitch = fmaxf(-60.0f, fminf(60.0f, *pitch + dpitch * 57.29578f));
+    *yaw = remainderf(*yaw + dyaw * 57.29578f, 360.0f);
+    // The mouse may not push the pitch past +-60 degrees, but a pitch the game has put beyond that is never pulled back.
+    const float dp = dpitch * 57.29578f;
+    float np = *pitch + dp;
+    if (dp > 0.0f && np > 60.0f) np = fmaxf(*pitch, 60.0f);
+    if (dp < 0.0f && np < -60.0f) np = fminf(*pitch, -60.0f);
+    *pitch = np;
 }
 
 int rt_hook(Cpu *c, uint64_t site) {
     if (site == 0x7000b55eb0ull) rt_mouselook_polar(c);  // MOUSELOOK_POLAR_SITE
-    return 0;                                            // (the old version fell off the end for any other site)
+    return 0;                                            // (the site's own instruction still runs)
 }
 
 // tools/patches.py's SS HD cheat sites: each keeps its own instruction when the menu's setting is off.

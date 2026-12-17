@@ -759,10 +759,15 @@ static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
 static _Atomic float script_mx, script_my;  // per-frame mouse motion fed to native mouse look in scripted runs
 static pthread_mutex_t look_lock = PTHREAD_MUTEX_INITIALIZER;
 static float look_yaw, look_pitch;  // mouse yaw / pitch (rad) waiting for the camera hook
-void mouse_look_add(float dyaw, float dpitch) {
+static void mouse_look_add(float dyaw, float dpitch) {
     pthread_mutex_lock(&look_lock);
     look_yaw += dyaw, look_pitch += dpitch;
     pthread_mutex_unlock(&look_lock);
+}
+static _Atomic uint64_t look_hook_frame;  // the presented frame the camera hook last ran in (hooks.c)
+void mouse_look_hook_ran(void) {
+    extern uint64_t renderer_present_count(void);
+    atomic_store(&look_hook_frame, renderer_present_count());
 }
 void mouse_look_take(float *dyaw, float *dpitch) {  // read and clear in one step
     pthread_mutex_lock(&look_lock);
@@ -1068,8 +1073,8 @@ static void fill_state(Cpu *c) {
                        g_settings.mouse_deadzone, g_settings.mouse_diag_snap, g_settings.mouse_rmb_bash};
         uint64_t now = SDL_GetTicks();
         mo = mouse_sword_step(&mouse, mb, mc, now);
-        // Native mouse look: raw per-frame motion (no 50 ms smoothing window) becomes g_mouse_dyaw/dpitch,
-        // consumed by rt_mouselook_polar at the camera's polar->position conversion (hooks.c).
+        // Native mouse look: raw per-frame motion (no 50 ms smoothing window) is queued with mouse_look_add and taken by
+        // rt_mouselook_polar at the camera's polar->position conversion (hooks.c).
         if (g_settings.mouse_camera) {
             float smx = script_mx, smy = script_my;
             if (smx || smy) mouse_sword_motion(&mouse, smx, smy, now);
@@ -1077,9 +1082,8 @@ static void fill_state(Cpu *c) {
             if (g_settings.mouse_invert_x) dx = -dx;
             if (g_settings.mouse_invert_y) dy = -dy;
             mouse.raw_dx = mouse.raw_dy = 0;
-            // Native mouselook: the frame's motion becomes yaw/pitch for the camera hook (0x7000b55eb0,
-            // runtime/hle/hooks.c rt_mouselook_polar), added to the game's own polar angles before
-            // they become the camera position. The old virtual-right-stick emulation is removed.
+            // The motion turns the camera through the hook: added to the game's own polar angles before they become
+            // the camera position.
             if (!scripted_run()) {
                 float k = 0.0017f * g_settings.mouse_sens;  // rad per pixel at sens 1 (~5.9 deg / 100 px; 0.8x of 0.002125)
                 mouse_look_add(dx * k, dy * k);
@@ -1126,7 +1130,18 @@ static void fill_state(Cpu *c) {
     int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly) + script_ly);
     // The mouse's camera velocity is a camera only through Free Camera's synthesized L (added in that block below, or
     // dropped): on its own it is a raw right stick, a sword swing. Flick / aim output (no_cam) passes as it is.
-    const int32_t msword_x = mo.rx, msword_y = mo.ry;  // flick / aim / wheel / pointing; no camera stick any more
+    const int32_t msword_x = mo.rx, msword_y = mo.ry;  // flick / aim / wheel / pointing
+    // The mouse turns the camera through the hook, which only runs while the game's camera is in the mode it sits in.
+    // In a state that reads the right stick instead (aiming the slingshot or bow, first person) that does nothing, so
+    // there the mouse is sent as a right stick, as it used to be: once it has moved for a few polls with the hook idle.
+    static unsigned unhooked;
+    {
+        extern uint64_t renderer_present_count(void);
+        const bool hook_live = renderer_present_count() - atomic_load(&look_hook_frame) <= 3;
+        if (mo.look && !hook_live) { if (unhooked < 1000) unhooked++; } else unhooked = 0;
+    }
+    const bool cam_stick = unhooked > 6;
+    const int32_t mcam_x = cam_stick ? mo.cam_rx : 0, mcam_y = cam_stick ? mo.cam_ry : 0;
     int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx) + script_rx + msword_x), ry = clamp_axis((menu ? 0 : key_ry + pad_ry) + script_ry + msword_y);
     if (!menu && g_settings.motion_controls && SDL_GetTicks() < atomic_load(&gyro_flick_until)) {
         rx = clamp_axis(rx + atomic_load(&gyro_fx));
@@ -1183,12 +1198,15 @@ static void fill_state(Cpu *c) {
         if (hold_off) b &= ~(1ull << BTN_L);  // held L: withhold it so the stick swings the sword
         // Camera off or those buttons held: only skip synthesis, vanilla L + right stick still works.
         const bool synth_off = !free_cam_on || hold_off || r_held || zl_held || zr_held || mo.no_cam;
-        const bool mouse_cam = !synth_off && mo.look;  // the mouse only holds L: the native look turns the camera
+        // The mouse holds L, and the native look turns the camera; only with the hook idle does it also send the stick.
+        const bool mouse_cam = !synth_off && mo.look;
+        if (mouse_cam && cam_stick) rx = clamp_axis(rx + mcam_x), ry = clamp_axis(ry + mcam_y);
         if (!synth_off && (mouse_cam || abs(rx) > 8000 || abs(ry) > 8000)) {
             b |= 1ull << BTN_L;
             const float sens = g_settings.free_cam_sens;
             rx = clamp_axis((int32_t)(rx * sens));
             ry = clamp_axis((int32_t)(ry * sens));
+            if (mouse_cam && cam_stick) ms_camera_floor(&rx, &ry, mcam_x, mcam_y);  // a slow mouse still reads as a deflection
         }
     } else {
         free_cam_on = true;  // re-enabling the setting starts with the camera active

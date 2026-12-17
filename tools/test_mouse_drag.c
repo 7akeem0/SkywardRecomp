@@ -220,5 +220,22 @@ int main(void){
         MouseCfg off = cfg(); off.camera = false; mouse_sword_motion(&m, 30, 0, 2000); o = mouse_sword_step(&m, (MouseBtns){0}, off, 2010);
         assert(!o.look);
     }
+    { // aiming wins over the item wheel (R or ZR held while aiming): 300 px is full, LMB is Y
+        MouseSword m; mouse_sword_reset(&m); MouseOut o; MouseCfg c = cfg();
+        MouseBtns both = {.aim = true, .wheel = true}, both_lmb = {.aim = true, .wheel = true, .lmb = true};
+        mouse_sword_step(&m, both, c, 0); mouse_sword_motion(&m, 60, 0, 1);
+        o = mouse_sword_step(&m, both_lmb, c, 10);
+        assert(o.rx == (int32_t)(60.0f * MS_STICK / 300.0f + 0.5f) && o.use_item && o.no_cam && o.no_look);
+        MouseSword w; mouse_sword_reset(&w); mouse_sword_motion(&w, 60, 0, 1);      // the wheel alone is still 100 px
+        o = mouse_sword_step(&w, (MouseBtns){.wheel = true}, c, 10); assert(o.rx == (int32_t)(60.0f * MS_STICK / MS_WHEEL_PX + 0.5f) && !o.use_item);
+    }
+    { // the camera as a stick, for states the native look does not reach: same velocity as before, and nothing off-camera
+        MouseSword m; mouse_sword_reset(&m); MouseOut o;
+        mouse_sword_motion(&m, 50, -25, 1000); o = st(&m, false, 1010);
+        assert(o.look && o.cam_rx > 0 && o.cam_ry > 0 && !o.rx && !o.ry);            // right and up
+        o = st(&m, false, 1200); assert(!o.look && !o.cam_rx && !o.cam_ry);
+        MouseSword a; mouse_sword_reset(&a); mouse_sword_motion(&a, 50, 0, 1);
+        o = mouse_sword_step(&a, (MouseBtns){.aim = true}, cfg(), 10); assert(!o.cam_rx && !o.look);   // aiming is not the camera
+    }
     puts("drag tests ok"); return 0;
 }

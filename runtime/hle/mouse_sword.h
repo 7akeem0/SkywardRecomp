@@ -47,7 +47,9 @@ typedef struct {
     bool zl, r;         // RMB
     bool use_item;      // LMB while aiming
     bool no_look;       // LMB held, or a flick / thrust in flight: native mouse look must not turn the camera
-    bool look;          // the mouse is turning the camera: the caller synthesizes L (and no stick); the camera hook turns it
+    bool look;          // the mouse is turning the camera: the caller synthesizes L; the camera hook turns it
+    int32_t cam_rx, cam_ry;  // ...and the same motion as a right stick (up = +ry), for states the hook does not reach
+                        // (aiming the slingshot or bow, first person): send it only when the hook is not running
 } MouseOut;
 
 typedef struct { uint64_t ms; float dx, dy; } MouseSample;
@@ -224,7 +226,7 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
                      : MS_DEFAULT_DIAG_SNAP;
 
     // The item wheel (R held) takes the mouse as a right stick, with or without the sword gestures.
-    const bool wheel = b.wheel && (c.camera || c.combat);
+    const bool wheel = b.wheel && !b.aim && (c.camera || c.combat);  // (aiming wins: it is the stick, 300 px, LMB = Y)
     const bool point = b.point && (c.camera || c.combat);
     if (!c.combat) {
         b = (MouseBtns){0};  // also lets the edge state fall back so a re-enable starts clean
@@ -420,13 +422,17 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
         o.no_cam = true;  // the swing is resolving: the camera stays out (see quiet_until)
     } else if (c.camera) {
         // The camera itself is turned 1:1 by the native look (raw_dx/raw_dy -> the camera hook): turning it with a
-        // stick as well would turn it twice. All the stick path keeps is the signal that the mouse is moving, so the
-        // caller can hold L (the game's camera mode) for as long as it is.
+        // stick as well would turn it twice, so cam_rx/cam_ry are for the caller to send only where the hook is not
+        // running. `look` is the signal that the mouse is moving, so the caller can hold L (the game's camera mode).
         // Motion until a flick or thrust ended was that gesture, not a turn: counted, it lurches the camera after it.
         float sx, sy;
         const uint64_t since = quiet_until > swing_end ? quiet_until : swing_end;
         ms_sum(m, now_ms, MS_CAM_WINDOW_MS, since, &sx, &sy);
         o.look = sx != 0.0f || sy != 0.0f;
+        // px over MS_CAM_WINDOW_MS is a velocity; 2 px/ms is full deflection, so full = sum * 32767 / (window * 2).
+        const float k = c.sens * (float)MS_STICK / (MS_CAM_WINDOW_MS * 2.0f);
+        o.cam_rx = ms_i32(sx * k);
+        o.cam_ry = ms_i32(-sy * k);
     }
     o.no_look = b.lmb || now_ms < m->flick_until || now_ms < m->thrust_until || now_ms < quiet_until;
     if (o.no_look) m->raw_dx = m->raw_dy = 0;

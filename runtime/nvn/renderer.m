@@ -991,7 +991,7 @@ static void clear(int index, int kind, const void *color, uint32_t mask, bool de
     id<MTLLibrary> lib = clear_lib(index < 0 ? 0 : index);
     pd.vertexFunction = [lib newFunctionWithName:@"vs"];
     static NSString *const fs[] = {@"fs_f", @"fs_i", @"fs_u"};
-    pd.fragmentFunction = [lib newFunctionWithName:index >= 0 ? fs[kind] : @"fs_none"];
+    pd.fragmentFunction = [lib newFunctionWithName:index >= 0 ? ((unsigned)kind < 3 ? fs[kind] : fs[0]) : @"fs_none"];
     attachment_formats(pd);
     for (int i = 0; i < 8; i++) pd.colorAttachments[i].writeMask = MTLColorWriteMaskNone;
     if (index >= 0) {
@@ -1325,6 +1325,11 @@ static MTLStencilOperation stencil_op(uint8_t o) {
     case 8: return MTLStencilOperationDecrementWrap;
     default: return MTLStencilOperationKeep;
     }
+}
+
+static int dual_src_kind(const uint8_t *b) {
+    for (int i = 1; i <= 4; i++) if (b[i] >= 0x10 && b[i] <= 0x13) return 3;
+    return 0;
 }
 
 static int rt_kind(uint32_t f) {
@@ -3066,6 +3071,8 @@ static void draw(CmdRec *r, bool indexed) {
     vkey.depth_minus_one = nvn_depth_mode() == 0;
     for (int i = 0; i < st.nattrib; i++) vkey.attr_kind[i] = (uint8_t)attr_kind(st.attrib[i] & 0xFF);
     for (int i = 0; i < st.rt.ncolor; i++) if (st.rt.color[i]) fkey.rt_kind[i] = (uint8_t)rt_kind(st.rt.color[i]->format);
+    if (st.rt.ncolor && st.rt.color[0] && fkey.rt_kind[0] == 0 && (st.rt.ncolor < 2 || !st.rt.color[1]) &&
+        (st.color_state[0] & 1) && dual_src_kind(st.blend[0])) fkey.rt_kind[1] = 3;
     Prog *pr = get_program(st.program, &vkey, &fkey);
     if (!pr || !pr->ready) { stat_skipped++; return; }
     {   // The scene composite (runtime/hle/scene_composite.c): the game's unblended full-screen draw into the window image that
@@ -4155,6 +4162,8 @@ bool renderer_prepare(const ShaderRec *r, const ShaderBlob *vsb, const ShaderBlo
     vkey.depth_minus_one = (r->flags & SR_DEPTH_MINUS_ONE) != 0;
     for (int i = 0; i < r->nattrib; i++) vkey.attr_kind[i] = (uint8_t)attr_kind(r->attrib[i] & 0xFF);
     for (int i = 0; i < r->ncolor && i < 8; i++) if (r->color[i]) fkey.rt_kind[i] = (uint8_t)rt_kind(r->color[i]);
+    if (r->ncolor && r->color[0] && fkey.rt_kind[0] == 0 && (r->ncolor < 2 || !r->color[1]) &&
+        (r->blend_on & 1) && dual_src_kind(r->blend[0])) fkey.rt_kind[1] = 3;
     uint64_t ck = prog_content_key(r->vs, r->fs, &vkey, &fkey);
     Prog *pr = prep_find_prog(ck);
     if (!pr) {

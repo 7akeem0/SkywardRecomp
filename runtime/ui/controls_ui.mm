@@ -52,6 +52,7 @@ static int cat_rows(int cat, bool pad, Bind *out) {
         if (!pad) add(BIND_LS_UP, "Up"), add(BIND_LS_DOWN, "Dn"), add(BIND_LS_LEFT, "Lft"), add(BIND_LS_RIGHT, "Rgt");
         add(BIND_RSTICK, "Press", "Right stick");
         if (!pad) add(BIND_RS_UP, "Up"), add(BIND_RS_DOWN, "Dn"), add(BIND_RS_LEFT, "Lft"), add(BIND_RS_RIGHT, "Rgt");
+        if (!pad) add(BIND_POINT, "Point Sword", "Keyboard and Mouse");
         break;
     case CAT_DPAD: add(BIND_UP, "Up"), add(BIND_DOWN, "Dn"), add(BIND_LEFT, "Lft"), add(BIND_RIGHT, "Rgt"); break;
     }

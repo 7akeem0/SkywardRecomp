@@ -105,7 +105,7 @@ Controls tab → **Keyboard and mouse** → **Keyboard + Mouse preset** applies 
 | Mouse | camera, aiming |
 | Left click | click and drag in a direction to slash, or click and release to thrust. shake horizontally to do a spin attack, or vertically to do a fatal blow. |
 | Middle click | thrust |
-| G | point sword with mouse without attacking, and raise or lower bomb flowers |
+| G | point sword with mouse without attacking, raise or lower bomb flowers, strum harp (basically anything you would use the right stick for that isn't camera or sword-related) |
 | Right click | target; with **RMB shield bash** on and your shield raised, a fresh press also bashes |
 | C | raise shield and shield bash |
 | Mouse 4 (held) | aim the item, then left click uses it |

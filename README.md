@@ -117,7 +117,7 @@ Controls tab → **Keyboard and mouse** → **Keyboard + Mouse preset** applies 
 | Esc | overlay menu |
 | 1 | D-pad up (look/dowse) |
 | 2 | D-pad right (help) |
-| 3 | D-pad down (Fi) |
+| 3 | D-pad down (Fi, call Loftwing) |
 | 4 | D-pad left |
 
 ## Texture packs (Vulkan, experimental)

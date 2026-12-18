@@ -5,10 +5,10 @@
 #include "../runtime/prompt_mouse.h"
 
 int main(void) {
-    assert(prompt_mouse(BIND_R, true, true, false, false) == PROMPT_MOUSE_RMB);
+    assert(prompt_mouse(BIND_R, true, true, false, false) == PROMPT_MOUSE_NONE);  // right click sends ZL, never R
     assert(prompt_mouse(BIND_ZL, true, true, false, false) == PROMPT_MOUSE_RMB);
     assert(prompt_mouse(BIND_ZL, true, true, true, false) == PROMPT_MOUSE_M4);  // aiming: Mouse 4 holds ZL
-    assert(prompt_mouse(BIND_R, true, true, true, false) == PROMPT_MOUSE_RMB);
+    assert(prompt_mouse(BIND_R, true, true, true, false) == PROMPT_MOUSE_NONE);   // (also while aiming)
     assert(prompt_mouse(PROMPT_SLOT_RS_TILT, true, true, false, false) == PROMPT_MOUSE_LMB);
     assert(prompt_mouse(BIND_RSTICK, true, true, false, false) == PROMPT_MOUSE_MMB);
     assert(prompt_mouse(BIND_ZL, false, true, false, false) == PROMPT_MOUSE_NONE);  // a pad was last

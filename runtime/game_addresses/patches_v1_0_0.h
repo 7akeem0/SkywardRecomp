@@ -30,3 +30,6 @@ GA_ADDR(SOUND_LIST_WALK_5,                0x7000ec608c)
 // SS: the NPC's SoundInfo::initSource loading the node's actor just before it appends the node (`ldr x10, [x19, #0x430]`):
 // reports a node that is already linked (issue #69: who linked the fortune teller's node into a second list)
 GA_ADDR(NPC_SOUND_INFO_APPEND_SITE,       0x700050d168)
+// SS: the camera's polar->position conversion (f_7000b51e38), where the native mouse look adds the mouse's motion
+// (tools/patches.py HOOKS, runtime/hle/hooks.c). 0: no address found for this build, the hook is left out there.
+GA_ADDR(MOUSELOOK_POLAR_SITE,             0x0)

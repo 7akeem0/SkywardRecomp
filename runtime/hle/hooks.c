@@ -5,13 +5,14 @@
 // rt_hook returns 0: run the site's own instruction, 1: the hook did it all, 2..: jump to the site's targets
 // (HOOKS[site][1], in order).
 #include "../cpu.h"
+#include "../game_addresses.h"
 #include "../rt.h"
 #include "../settings.h"
 #include "ss_cheats.h"
 #include <math.h>
 #include <stdlib.h>
 
-// Native mouse look (tools/patches.py HOOKS at 0x7000b55eb0, f_7000b51e38's polar->position conversion). The mouse
+// Native mouse look (tools/patches.py HOOKS at GA(MOUSELOOK_POLAR_SITE), f_7000b51e38's polar->position conversion). The mouse
 // motion built up since the last frame (taken from runtime/hle/input.c) is added to the stack pitch/yaw before they are
 // converted to the camera position, so it turns the camera 1:1 with no easing and persists across frames (next frame
 // re-derives the angles from the written position).
@@ -40,7 +41,7 @@ static void rt_mouselook_polar(Cpu *c) {
 }
 
 int rt_hook(Cpu *c, uint64_t site) {
-    if (site == 0x7000b55eb0ull) rt_mouselook_polar(c);  // MOUSELOOK_POLAR_SITE
+    if (g_ga && GA(MOUSELOOK_POLAR_SITE) && site == GA(MOUSELOOK_POLAR_SITE)) rt_mouselook_polar(c);
     return 0;                                            // (the site's own instruction still runs)
 }
 

@@ -6,7 +6,6 @@ the native mouselook hook.
 """
 import struct
 from game_addresses import ADDRESS as A
-import game_addresses
 
 PATCHES, HOOKS = {}, {}
 
@@ -233,9 +232,9 @@ if SS_HIT_RANGE_SITE:
     PATCHES[SS_HIT_RANGE_SITE] = _ss_hit_range
 if SS_GAME_SPEED_SITE:
     PATCHES[SS_GAME_SPEED_SITE] = _ss_game_speed
-# Mouselook polar injection (game version 1.0.1 only): f_7000b51e38 works in distance/pitch/yaw on the stack (sp+0x158/0x15c/0x160) and at
-# L_7000b55eb0 converts them back to the camera position (cam+0x3c). Adding the frame's mouse delta here (before the
-# conversion) persists across frames with no easing applied.
-if game_addresses.SELECTED == "v1_0_1":
-    MOUSELOOK_POLAR_SITE = 0x7000b55eb0
+# Mouselook polar injection: f_7000b51e38 works in distance/pitch/yaw on the stack (sp+0x158/0x15c/0x160) and at
+# L_7000b55eb0 (1.0.1) converts them back to the camera position (cam+0x3c). Adding the frame's mouse delta here (before
+# the conversion) persists across frames with no easing applied. The table has no address for 1.0.0: no hook there.
+MOUSELOOK_POLAR_SITE = A.MOUSELOOK_POLAR_SITE
+if MOUSELOOK_POLAR_SITE:
     HOOKS[MOUSELOOK_POLAR_SITE] = (0x529f46a8, [], 'mouselook: pitch/yaw before polar to position')

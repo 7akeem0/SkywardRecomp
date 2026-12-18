@@ -683,7 +683,8 @@ void input_handle_event(const SDL_Event *e) {
         bool d = e->button.down;
         pthread_mutex_lock(&mouse_lock);
         switch (e->button.button) {
-        case SDL_BUTTON_LEFT: mouse_btns.lmb = d; mouse_lmb_latch |= d; break;
+            case SDL_BUTTON_LEFT: mouse_btns.lmb = d; mouse_lmb_latch |= d;
+                                  if (d) mouse_sword_press(&mouse, SDL_GetTicks()); break;
         case SDL_BUTTON_MIDDLE: mouse_btns.mmb = d; mouse_mmb_latch |= d; break;
         case SDL_BUTTON_RIGHT: mouse_btns.rmb = d; break;
         case SDL_BUTTON_X1: mouse_btns.aim = d; break;
@@ -1072,19 +1073,21 @@ static void fill_state(Cpu *c) {
         MouseCfg mc = {g_settings.mouse_camera, g_settings.mouse_combat, g_settings.mouse_sens,
                        g_settings.mouse_deadzone, g_settings.mouse_diag_snap, g_settings.mouse_rmb_bash};
         uint64_t now = SDL_GetTicks();
+        float dx = mouse.raw_dx, dy = mouse.raw_dy;
+        if (g_settings.mouse_camera) {
+            if (g_settings.mouse_invert_x) dx = -dx;
+            if (g_settings.mouse_invert_y) dy = -dy;
+        }
         mo = mouse_sword_step(&mouse, mb, mc, now);
+        mouse.raw_dx = mouse.raw_dy = 0;
         // Native mouse look: raw per-frame motion (no 50 ms smoothing window) is queued with mouse_look_add and taken by
         // rt_mouselook_polar at the camera's polar->position conversion (hooks.c).
         if (g_settings.mouse_camera) {
             float smx = script_mx, smy = script_my;
             if (smx || smy) mouse_sword_motion(&mouse, smx, smy, now);
-            float dx = mouse.raw_dx, dy = mouse.raw_dy;
-            if (g_settings.mouse_invert_x) dx = -dx;
-            if (g_settings.mouse_invert_y) dy = -dy;
-            mouse.raw_dx = mouse.raw_dy = 0;
             // The motion turns the camera through the hook: added to the game's own polar angles before they become
             // the camera position.
-            if (!scripted_run()) {
+            if (!scripted_run() && !mo.no_look && free_cam_on) {
                 float msens = g_settings.mouse_sens;
                 //validate mouse sensitivity as a real and non-negative float
                 if (!isfinite(msens) || msens <= 0.0f) {

@@ -47,6 +47,8 @@ typedef struct {
     bool zl, r;         // RMB
     bool use_item;      // LMB while aiming
     bool no_look;       // LMB held, or a flick / thrust in flight: native mouse look must not turn the camera
+    bool look;
+    int32_t cam_rx, cam_ry;
 } MouseOut;
 
 typedef struct { uint64_t ms; float dx, dy; } MouseSample;
@@ -106,6 +108,15 @@ typedef struct MouseSword {
 enum { MS_STICK = 32767, MS_DIAG = 23170 };  // 32767 / sqrt(2)
 
 static inline void mouse_sword_reset(MouseSword *m) { *m = (MouseSword){0}; }
+
+static inline void mouse_sword_press(MouseSword *m, uint64_t now_ms) {
+    if (m->dragging) return;
+    m->dragging = true;
+    m->drag_x = m->drag_y = 0;
+    m->zig_x = m->zig_y = (MsZig){0};
+    m->drag_events = 0;
+    m->press_ms = now_ms;
+}
 
 static inline float ms_abs(float v) { return v < 0 ? -v : v; }
 static inline float ms_clampf(float v, float lim) { return v > lim ? lim : v < -lim ? -lim : v; }
@@ -340,10 +351,6 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
         o.ry = ms_i32(m->point_y);
         o.no_cam = o.no_look = true;
         if (!point && m->point_x == 0 && m->point_y == 0) m->point_ms = 0;
-        o.rx = ms_i32(m->aim_x);
-        o.ry = ms_i32(m->aim_y);
-        o.no_cam = true;
-        o.use_item = b.lmb;
         return o;
     }
     m->aim_x = m->aim_y = m->pend_x = m->pend_y = 0;
@@ -372,7 +379,7 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
     // Drag to slash: the press starts a line at the cursor, motion draws it, the release ends it. Only the line's
     // direction counts (not its length or speed): snapped to 8 directions, flicked on release. A line inside the
     // deadzone, a plain click, is a thrust.
-    if (lmb_edge) {
+    if (lmb_edge && !m->dragging) {
         m->dragging = true;
         m->drag_x = m->drag_y = 0;
         m->zig_x = m->zig_y = (MsZig){0};
@@ -421,31 +428,6 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
     // camera input (a synthesized L plus a stick) in that moment cancels the swing: the sword only twitches.
     const uint64_t swing_end = m->flick_until > m->thrust_until ? m->flick_until : m->thrust_until;
     const uint64_t quiet_until = swing_end ? swing_end + MS_SWING_LOCKOUT_MS : 0;
-    if (lmb_edge) {
-        float sx, sy;
-        ms_sum(m, now_ms, MS_SLASH_WINDOW_MS, 0, &sx, &sy);
-        SwordDir d = ms_resolve_dir(sx, sy, dz, snap);
-        if (d != SWORD_DIR_NONE) {
-            ms_dir_vec(d, &m->last_x, &m->last_y);
-            m->has_last = true;
-        } else if (!m->has_last) {
-            m->last_x = 0;
-            m->last_y = 1;  // default: vertical
-            m->has_last = true;
-        }
-        if (now_ms < m->flick_until) {
-            m->queued_slash = true;
-            m->queued_x = m->last_x;
-            m->queued_y = m->last_y;
-            m->queued_until = now_ms + MS_BUFFER_WINDOW_MS;
-        } else {
-            m->flick_x = m->last_x;
-            m->flick_y = m->last_y;
-            // The stick rests at centre first: a camera turn just before the press must not carry into the swing.
-            m->flick_start = now_ms + MS_NEUTRAL_MS;
-            m->flick_until = m->flick_start + MS_FLICK_MS;
-        }
-    }
     if (now_ms < m->flick_until) {
         if (now_ms >= m->flick_start) {
             int32_t mag = (m->flick_x && m->flick_y) ? MS_DIAG : MS_STICK;
@@ -458,34 +440,16 @@ static inline MouseOut mouse_sword_step(MouseSword *m, MouseBtns b, MouseCfg c, 
     } else if (now_ms < quiet_until) {
         o.no_cam = true;  // the swing is resolving: the camera stays out (see quiet_until)
     } else if (c.camera) {
+        m->live_x = m->live_y = 0;
         // px over MS_CAM_WINDOW_MS is a velocity; 2 px/ms is full deflection, so full = sum * 32767 / (window * 2).
         float sx, sy;
         // Motion until a flick or thrust ended was that gesture, not a turn: counted, it lurches the camera after it.
         const uint64_t since = quiet_until > swing_end ? quiet_until : swing_end;
         ms_sum(m, now_ms, MS_CAM_WINDOW_MS, since, &sx, &sy);
-        int32_t dx, dy;
-        ms_dir_vec(ms_resolve_dir(sx, sy, dz, snap), &dx, &dy);
-        if (dx != m->live_x || dy != m->live_y) {
-            if (m->live_x || m->live_y) m->live_rest_until = now_ms + MS_NEUTRAL_MS;
-            m->live_x = dx;
-            m->live_y = dy;
-        }
-        if ((dx || dy) && now_ms >= m->live_rest_until) {
-            const int32_t mag = (dx && dy) ? MS_DIAG : MS_STICK;
-            o.rx = dx * mag;
-            o.ry = dy * mag;
-        }
-        o.no_cam = true;
-    } else if (c.camera) {
-        m->live_x = m->live_y = 0;
-        // px over MS_CAM_WINDOW_MS is a velocity; 2 px/ms is full deflection, so full = sum * 32767 / (window * 2).
-        float sx, sy;
-        // Motion until a flick or thrust ended was that gesture, not a turn: counted, it lurches the camera after it.
-        const uint64_t since = m->flick_until > m->thrust_until ? m->flick_until : m->thrust_until;
-        ms_sum(m, now_ms, MS_CAM_WINDOW_MS, since, &sx, &sy);
         const float k = c.sens * (float)MS_STICK / (MS_CAM_WINDOW_MS * 2.0f);
         o.rx = ms_i32(sx * k);
         o.ry = ms_i32(-sy * k);
+        o.look = (sx != 0 || sy != 0);   // camera motion present; deliberately no no_cam
     }
     o.no_look = b.lmb || now_ms < m->flick_until || now_ms < m->thrust_until;
     if (o.no_look) m->raw_dx = m->raw_dy = 0;

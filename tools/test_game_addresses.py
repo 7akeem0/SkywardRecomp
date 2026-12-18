@@ -41,11 +41,16 @@ SS_NAMES = {'FRAME_CTRL_INTERVAL_SITE', 'FRAME_TIMESTEP', 'G3D_CULL_ASPECT_SITE'
             'SS_RAM_HEARTS_CUR', 'SS_RAM_HEARTS_MAX', 'SS_RAM_RUPEES', 'SS_RAM_TYCOON_WALLET',
             'SS_RAM_STAMINA', 'SS_RAM_SHIELD_SLOT', 'SS_RAM_LOFTWING_A', 'SS_RAM_LOFTWING_B', 'SS_RAM_MOONJUMP_Y',
             'SS_RAM_SKYWARD_A', 'SS_RAM_SKYWARD_B', 'SS_RAM_SKYWARD_C', 'SOUND_LIST_WALK_1', 'SOUND_LIST_WALK_2',
-            'SOUND_LIST_WALK_3', 'SOUND_LIST_WALK_4', 'SOUND_LIST_WALK_5', 'NPC_SOUND_INFO_APPEND_SITE', 'GAME_SCENE_PTR'}  # the names of the table: each has a verified SS value; a name is added with its feature
+            'SOUND_LIST_WALK_3', 'SOUND_LIST_WALK_4', 'SOUND_LIST_WALK_5', 'NPC_SOUND_INFO_APPEND_SITE', 'GAME_SCENE_PTR',
+            'MOUSELOOK_POLAR_SITE'}  # the names of the table: each has a verified SS value; a name is added with its feature
 SS_NAMES.update({'AR_READER', 'AR_TAG', 'AR_GLYPH', 'AR_PRINT_IMPL', 'AR_CHAR_PRINT', 'AR_SUBMIT',
                  'AR_QUAD_COUNT', 'AR_BUTTON_MANAGER', 'AR_MODE', 'AR_SCALE', 'AR_VECTOR'})
 for group, count in [('ALIGN', 27), ('PRINT', 9), ('FLUSH', 8)]:
     SS_NAMES.update(f'AR_{group}{i}' for i in range(1, count + 1))
+LATER_ONLY = {'MOUSELOOK_POLAR_SITE'}  # found on a later build only: 0 in v1_0_0 (no site, no hook there), verified elsewhere
+HOOK_SITES = {'MOUSELOOK_POLAR_SITE', 'AR_READER', 'AR_TAG', 'AR_GLYPH', 'AR_MODE', 'AR_SCALE', 'AR_VECTOR'}  # the names of tools/patches.py HOOKS: a version's hooks are exactly its non-zero ones
+for group, count in [('ALIGN', 27), ('PRINT', 9), ('FLUSH', 8)]:
+    HOOK_SITES.update(f'AR_{group}{i}' for i in range(1, count + 1))
 assert list(VERSIONS)[0] == 'v1_0_0'
 tables = {}
 for key in VERSIONS:
@@ -53,7 +58,9 @@ for key in VERSIONS:
     assert not patch_values.keys() & runtime_values.keys(), f'{key}: define each address in one header'
     values = patch_values | runtime_values
     assert values.keys() == SS_NAMES, f'{key}: only verified SS names (extra {sorted(values.keys() - SS_NAMES)}, missing {sorted(SS_NAMES - values.keys())})'
-    assert all(values.values()), f'{key}: every name needs a verified non-zero value'
+    assert all(v or (key == 'v1_0_0' and n in LATER_ONLY) for n, v in values.items()), \
+        f'{key}: every name needs a verified non-zero value (only {sorted(LATER_ONLY)} are 0, and only in v1_0_0)'
+    assert key == 'v1_0_0' or all(values[n] for n in LATER_ONLY), f'{key}: {sorted(LATER_ONLY)} need their own address'
     nonzero = [v for v in values.values() if v]
     assert len(nonzero) == len(set(nonzero)), f'{key}: use the existing name for shared addresses'
     tables[key] = (patch_values, runtime_values)
@@ -166,6 +173,15 @@ except AttributeError:
 else:
     raise AssertionError('An unknown address name was accepted')
 assert all(a < 0x7004000000 for a in list(patches.PATCHES) + list(patches.HOOKS)), 'patch sites are main addresses'
+# the hook sites of every version come from its table: those with an address are there, in main, and nothing else
+for _key in VERSIONS:
+    select_version(_key)
+    _p = importlib.reload(patches)
+    _want = {tables[_key][0][n] for n in HOOK_SITES if tables[_key][0][n]}
+    assert set(_p.HOOKS) == _want, f'{_key}: hooks {sorted(map(hex, _p.HOOKS))} are not the table\'s {sorted(map(hex, _want))}'
+    assert all(MAIN_BASE < a < 0x7004000000 for a in _p.HOOKS), f'{_key}: hook sites are main addresses'
+select_version('v1_0_0')
+patches = importlib.reload(patches)
 
 # ---- the native side: the same values, selected by build ID; release labels
 _tmp = tempfile.TemporaryDirectory()  # (kept to the end: the native helper checks the game files too)
@@ -423,7 +439,8 @@ if games:
             mapper = version_map.Mapper(games['v1_0_0'], games[key])
             for kind in ('patches', 'runtime'):
                 src = table_path('v1_0_0', kind)
-                text, _ = version_map.map_header(src.read_text(encoding='utf-8'), load_table(src), mapper, VERSIONS[key][0])
+                text, _ = version_map.map_header(src.read_text(encoding='utf-8'), load_table(src), mapper, VERSIONS[key][0],
+                                                 load_table(table_path(key, kind)))
                 assert text == table_path(key, kind).read_text(encoding='utf-8'), f'{kind}_{key}.h: run tools/version_map.py'
             print(f'{key}: the committed tables match tools/version_map.py')
 

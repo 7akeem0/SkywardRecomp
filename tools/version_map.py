@@ -16,6 +16,7 @@ How an address is mapped (anything else is an error, to be looked at by hand):
 - read-only data: kept when the bytes around it are identical in both builds and the segment starts at the same place.
 - data / bss: kept when both segments have the same place and size.
 - sdk addresses: kept when the sdk is byte-identical. Values outside the modules (limits, sizes) are copied.
+- 0: the <from> build has no such address (found on the newer build only); the committed <to> value is kept as it is.
 Then check the result with test_game_addresses.py --game (patch asserts and hook words on the new build).
 """
 import argparse
@@ -184,11 +185,16 @@ class Mapper:
         return found.pop() if len(found) == 1 else None
 
 
-def map_header(text, values, mapper, label):
+def map_header(text, values, mapper, label, kept=None):
+    """kept: the target version's committed table. A 0 in the source table means the source build has no such address
+    (a feature found on the newer build only): the target's own value is kept, there is nothing to map."""
     lines, notes = [], []
     for line in text.splitlines():
         m = re.fullmatch(r'(GA_ADDR\(([A-Z][A-Z0-9_]*),\s+)(0x[0-9a-f]+)\)', line)
-        if m:
+        if m and values[m[2]] == 0:
+            new = (kept or {}).get(m[2], 0)
+            line = f'{m[1]}{new:#0{len(m[3])}x})'
+        elif m:
             new, how = mapper.map(values[m[2]])
             if new is None:
                 raise SystemExit(f'GA_{m[2]} ({values[m[2]]:#x}) does not map: {how}. Find it by hand.')
@@ -221,8 +227,9 @@ def main():
     stale = []
     for kind in ('patches', 'runtime'):
         src = TABLE_DIR / f'{kind}_{args.src}.h'
-        text, notes = map_header(src.read_text(encoding='utf-8'), load_table(src), mapper, VERSIONS[args.dst][0])
         dst = TABLE_DIR / f'{kind}_{args.dst}.h'
+        text, notes = map_header(src.read_text(encoding='utf-8'), load_table(src), mapper, VERSIONS[args.dst][0],
+                                 load_table(dst) if dst.exists() else None)
         print(f'{dst.name}: {len(load_table(src))} addresses, {len(notes)} moved')
         for n in notes:
             print(n)

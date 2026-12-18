@@ -1,7 +1,7 @@
 """Per-instruction replacements applied by gen.py (guest address -> function(gen, addr) returning C code).
 
 Only SS HD's own sites: the frame controller (frame rate setting), the culling aspects (ultrawide) and the cheat
-sites. HOOKS (site -> (instruction word, jump targets, what for): gen.py emits rt_hook, runtime/hle/hooks.c) includes the Arabic text writer.
+sites. HOOKS (site -> (instruction word, jump targets, what for): gen.py emits rt_hook, runtime/hle/hooks.c) includes the Arabic text writer and the native mouselook hook.
 """
 import struct
 from game_addresses import ADDRESS as A
@@ -259,3 +259,9 @@ for site in (A.AR_ALIGN1, A.AR_ALIGN2, A.AR_ALIGN3, A.AR_ALIGN4, A.AR_ALIGN5, A.
 HOOKS[A.AR_MODE] = (0x2a0103f4, (), 'message mode')
 HOOKS[A.AR_SCALE] = (0x1e2d0800, (), 'message scale')
 HOOKS[A.AR_VECTOR] = (0x4eaf1deb, (), 'message metrics')
+# Mouselook polar injection: f_7000b51e38 works in distance/pitch/yaw on the stack (sp+0x158/0x15c/0x160) and at
+# L_7000b55eb0 (1.0.1) converts them back to the camera position (cam+0x3c). Adding the frame's mouse delta here (before
+# the conversion) persists across frames with no easing applied. The table has no address for 1.0.0: no hook there.
+MOUSELOOK_POLAR_SITE = A.MOUSELOOK_POLAR_SITE
+if MOUSELOOK_POLAR_SITE:
+    HOOKS[MOUSELOOK_POLAR_SITE] = (0x529f46a8, [], 'mouselook: pitch/yaw before polar to position')

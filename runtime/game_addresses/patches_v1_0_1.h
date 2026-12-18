@@ -85,3 +85,6 @@ GA_ADDR(AR_FLUSH8,                    0x700103986c)
 GA_ADDR(AR_PRINT_IMPL,                0x70010390f0)
 GA_ADDR(AR_CHAR_PRINT,                0x7001036288)
 GA_ADDR(AR_SUBMIT,                    0x7001035a3c)
+// SS: the camera's polar->position conversion (f_7000b51e38), where the native mouse look adds the mouse's motion
+// (tools/patches.py HOOKS, runtime/hle/hooks.c). 0: no address found for this build, the hook is left out there.
+GA_ADDR(MOUSELOOK_POLAR_SITE,             0x7000b55eb0)

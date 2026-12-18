@@ -13,11 +13,15 @@ static const int16_t k_kbm_key[BIND_KEY_COUNT] = {
     [BIND_Y] = SDL_SCANCODE_F,           // item action
     [BIND_LSTICK] = SDL_SCANCODE_C,      // shield bash / parry
     [BIND_L] = SDL_SCANCODE_Q,           // free-camera toggle (short tap)
-    [BIND_ZR] = SDL_SCANCODE_R,          // item wheel
-    [BIND_PLUS] = SDL_SCANCODE_RETURN,   // pause (Esc is taken by the overlay menu: menu.mm opens it before bindings see Esc)
+    [BIND_ZR] = SDL_SCANCODE_R,          // equipment wheel
+    [BIND_R] = SDL_SCANCODE_T,           // adventurer's pouch
+    [BIND_PLUS] = SDL_SCANCODE_TAB,      // inventory (Esc is taken by the overlay menu: menu.mm opens it before bindings see Esc)
     [BIND_MINUS] = SDL_SCANCODE_M,       // map
-    [BIND_DOWN] = SDL_SCANCODE_TAB,      // inventory
     [BIND_LS_UP] = SDL_SCANCODE_W, [BIND_LS_DOWN] = SDL_SCANCODE_S,
     [BIND_LS_LEFT] = SDL_SCANCODE_A, [BIND_LS_RIGHT] = SDL_SCANCODE_D,
-    // everything else (right stick click, R, ZL, d-pad but Down, right stick) stays unbound: the mouse drives those
+    [BIND_POINT] = SDL_SCANCODE_G,       // sword pointing (the mouse holds the sword out; see mouse_sword.h)
+    [BIND_UP] = SDL_SCANCODE_1,          // d-pad up
+    [BIND_RIGHT] = SDL_SCANCODE_2,       // d-pad right
+    [BIND_DOWN] = SDL_SCANCODE_3,        // d-pad down
+    [BIND_LEFT] = SDL_SCANCODE_4,        // d-pad left
 };

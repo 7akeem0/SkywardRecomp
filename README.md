@@ -115,19 +115,23 @@ Controls tab → **Keyboard and mouse** → **Keyboard + Mouse preset** applies 
 | Input | Action |
 |---|---|
 | W A S D | move |
-| Mouse | camera |
-| Left click | sword slash, in the direction you move the mouse (small motion keeps the last direction) |
+| Mouse | camera, aiming |
+| Left click | click and drag in a direction to slash, or click and release to thrust. shake horizontally to do a spin attack, or vertically to do a fatal blow. |
 | Middle click | thrust |
-| Right click | target + shield; with **RMB shield bash** on, a fresh press also bashes |
-| C | shield bash |
+| G | point sword with mouse without attacking, raise or lower bomb flowers, strum harp (basically anything you would use the right stick for that isn't camera or sword-related) |
+| Right click | target; with **RMB shield bash** on and your shield raised, a fresh press also bashes |
+| C | raise shield and shield bash |
 | Mouse 4 (held) | aim the item, then left click uses it |
 | Shift / Space / E / F | sprint / jump / interact / item action |
 | Q | free camera toggle |
-| R | item wheel |
-| Tab / M / Enter | inventory / map / pause |
+| R | equipment wheel |
+| T | adventurer's pouch |
+| Tab / M | inventory / map |
 | Esc | overlay menu |
-
-The key layout is not yet checked in a full game session and may change.
+| 1 | D-pad up (look/dowse) |
+| 2 | D-pad right (help) |
+| 3 | D-pad down (Fi, call Loftwing) |
+| 4 | D-pad left |
 
 ## Texture packs (Vulkan, experimental)
 

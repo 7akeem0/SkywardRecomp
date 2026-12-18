@@ -198,6 +198,7 @@ jobs:
           python3 tools/test_fsr.py
           python3 tools/test_zr_tap.py
           python3 tools/test_mouse_sword.py
+          python3 tools/test_prompt_mouse.py
           python3 tools/test_stick.py
           python3 tools/test_ss_cheats.py
           python3 tools/test_audio_downmix.py

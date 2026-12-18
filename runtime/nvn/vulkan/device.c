@@ -1589,6 +1589,20 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         // a series (SCREENSHOT_FROM) runs on until LARECOMP_WINDOW_SHOT exits
         if (getenv("LARECOMP_EXIT_AFTER_SHOT") && !shot_from) exit_after_shot();
     }
+    extern char g_window_shot_request[256];  // input script's shot step (runtime/hle/input.c): save the next frame here
+    if (g_window_shot_request[0]) {
+        // shots land in LARECOMP_SHOT_DIR (default build/)
+        const char *sd = getenv("LARECOMP_SHOT_DIR"); sd = (sd && *sd) ? sd : "build";
+        const char *base = strrchr(g_window_shot_request, '/'); base = base ? base + 1 : g_window_shot_request;
+        char spath[300]; snprintf(spath, sizeof spath, "%s/%s", sd, base);
+        mkdir(sd, 0755);  // (like the frame series above; fails harmlessly when it exists)
+        // (the save below reports nothing itself: say why a shot never lands)
+        if (access(sd, W_OK))
+            LOG("[shot] cannot write screenshots to %s - does it exist, and is it protected?\n", sd);
+        else
+            renderer_save_texture_tex(b, spath);
+        g_window_shot_request[0] = 0;
+    }
     double now = SDL_GetTicks() / 1000.0;
     static double fps_iv = -1, prev_present, max_gap;
     if (fps_iv < 0) fps_iv = getenv("LARECOMP_FPS_INTERVAL") ? atof(getenv("LARECOMP_FPS_INTERVAL")) : 2.0;

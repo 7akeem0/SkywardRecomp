@@ -1487,7 +1487,8 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
         static int sync = -1;
         if (sync < 0) sync = layer.displaySyncEnabled;
-        BOOL want_sync = sync && !pace_fast(dm ? (int)(dm->refresh_rate + 0.5f) : 0);
+        BOOL want_sync = __atomic_load_n(&g_settings.vsync, __ATOMIC_RELAXED) && sync &&
+                         !pace_fast(dm ? (int)(dm->refresh_rate + 0.5f) : 0);
         if (layer.displaySyncEnabled != want_sync) layer.displaySyncEnabled = want_sync;
         if (deadline && fps != FPS_UNLOCKED) [cb presentDrawable:drawable atTime:CACurrentMediaTime() + 1.0 / (fps > 60 ? fps : 60)];
         else [cb presentDrawable:drawable];

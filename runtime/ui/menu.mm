@@ -405,11 +405,18 @@ static void tab_display(void) {
         static int tier = -1;
         if (tier < 0) tier = g_gpu_tier;
         char d[400];
+#ifdef __APPLE__
+        snprintf(d, sizeof d, "Sets resolution, upscaler, anti-aliasing, shadows, ambient occlusion and the frame rate "
+                 "in one go. This Mac's GPU is detected as %s. Low: lightest. High: sharpest. The screen filter and "
+                 "the window are left as they are.",
+                 g_gpu_tier_names[g_gpu_tier]);
+#else
         snprintf(d, sizeof d, "Sets resolution, upscaler, anti-aliasing, shadows, ambient occlusion, anisotropic "
                  "filtering and the frame rate in one go. This PC's graphics card is detected as %s. Low: lightest. "
                  "High: sharpest, and on a card that runs AMD FSR or NVIDIA DLSS: 120 fps with frame generation on Auto. "
                  "The screen filter and the window are left as they are.",
                  g_gpu_tier_names[g_gpu_tier]);
+#endif
         if (opt_choice("Quality preset", &tier, g_gpu_tier_names, 3, g_gpu_tier, d, false))
             settings_apply_recommended(tier, gpu_caps_best_temporal()), settings_save();
     }
@@ -448,15 +455,30 @@ static void tab_display(void) {
         }
     }
     opt_section("Performance");
+#ifndef __APPLE__
     opt_restart_next();
-    if (opt_toggle("V-Sync", &g_settings.vsync, false,
-                   "On: the picture waits for the display (no tearing). Off: as fast as the display allows. "
-                   "Applies on the next launch."))
-        settings_save();
+#endif
+    {
+        bool vsync = __atomic_load_n(&g_settings.vsync, __ATOMIC_RELAXED);
+#ifdef __APPLE__
+        const bool vsync_def = true;
+        const char *vsync_desc = "On: the picture waits for the display (no tearing). Off: lower latency, may tear.";
+#else
+        const bool vsync_def = false;
+        const char *vsync_desc = "On: the picture waits for the display (no tearing). Off: as fast as the display allows. "
+                                 "Applies on the next launch.";
+#endif
+        if (opt_toggle("V-Sync", &vsync, vsync_def, vsync_desc)) {
+            __atomic_store_n(&g_settings.vsync, vsync, __ATOMIC_RELAXED);
+            settings_save();
+        }
+    }
+#ifndef __APPLE__
     opt_restart_next();
     if (opt_toggle("AMD Anti-Lag 2", &g_settings.anti_lag, false,
                    "Lower input latency on AMD Vulkan GPUs. Applies on the next launch."))
         settings_save();
+#endif
     {   // display order -> FPS_* (settings.h)
         static const char *fps[] = {"Auto", "30", "60", "90 (experimental)", "120 (experimental)", "Unlocked (experimental)"};
         static const int fps_value[] = {FPS_AUTO, FPS_30, FPS_60, FPS_90, FPS_120, FPS_UNLOCKED};
@@ -564,12 +586,14 @@ static void tab_display(void) {
         }
     }
 #endif
-    {   // RCAS is already FSR 1's sharpening pass: expose it without adding a second sharpen shader
+#ifndef __APPLE__
+    {   // RCAS is already FSR 1's sharpening pass: expose it without adding a second sharpen shader (Vulkan only)
         static const char *sh[] = {"Off", "On"};
         int v = g_settings.sharpen ? 1 : 0;
         if (opt_choice("Sharpening", &v, sh, 2, 0, "Contrast-adaptive sharpening of the final image (RCAS)."))
             g_settings.sharpen = v != 0;
     }
+#endif
     opt_section("Anti-aliasing");
     static const char *aa[] = {"Off", "SMAA"};
     opt_choice("Anti-aliasing", &g_settings.antialias, aa, 2, AA_OFF,

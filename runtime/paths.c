@@ -850,8 +850,12 @@ void rt_paths_restart(void) {
     plat_exec(NULL);                                                                     //  dev mode there)
 }
 
-// Window / Dock icon: icon.png shipped next to the exe or in the .app (none for a plain source build).
+// Window / Dock icon: icon.png shipped next to the exe (on macOS, the .app bundle's Assets.car / .icns owns the Dock icon).
 void rt_window_icon(SDL_Window *w) {
+#ifdef __APPLE__
+    (void)w;
+    return;
+#endif
     char p[1100];
     if (!rt_resource("icon.png", NULL, p, sizeof p)) return;
     SDL_Surface *s = SDL_LoadPNG(p);

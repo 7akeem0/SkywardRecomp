@@ -54,7 +54,7 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$C/Resources/icon.icns"
 rm -rf "$(dirname "$ICONSET")"
-cp docs/icon/icon_1024.png "$C/Resources/icon.png"  # (window / Dock icon at run time)
+cp docs/icon/icon_1024.png "$C/Resources/icon.png"  # (bundled PNG; Dock icon comes from AppIcon.icns / Assets.car)
 cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$C/Resources/Baloo2-SemiBold.ttf"  # (start screen; OFL, README "License")
 cp third_party/fonts/Baloo2/OFL.txt "$C/Resources/Baloo2-OFL.txt"
 cp third_party/fonts/DejaVu/DejaVuSans.ttf third_party/fonts/DejaVu/DejaVuSans-Bold.ttf "$C/Resources/"  # (last-resort fonts)

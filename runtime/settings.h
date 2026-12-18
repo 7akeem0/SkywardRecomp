@@ -56,7 +56,7 @@ typedef struct {
     bool reverb;         // room reverb effect
     bool movie_audio;
     bool show_fps;
-    bool vsync;              // Vulkan: FIFO present (waits for the display). Off: mailbox/immediate (SDL menu row, next launch)
+    bool vsync;              // Vulkan: FIFO present (next launch). Metal: CAMetalLayer.displaySyncEnabled (live; default on)
     int fullscreen_monitor;  // 0 Auto: the window's current display; else the 1-based SDL display order
     bool anti_lag;           // Vulkan AMD Anti-Lag 2 (next launch); the legacy key of the latency axis below
     int latency;             // LATENCY_*: 0 Off, 1 AMD Anti-Lag 2, 2 NVIDIA Reflex (settings.c migrates anti_lag)

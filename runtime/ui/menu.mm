@@ -401,7 +401,34 @@ static void tab_display(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##video", scale);
     opt_section("Recommended");
-    {   // picking a tier applies it at once; the detected one is the default (a later change to single rows isn't tracked)
+    {   // picking a tier applies it at once; on macOS, show Custom whenever individual rows diverge from Low/Medium/High
+#ifdef __APPLE__
+        bool has_t = gpu_caps_best_temporal() >= 0;
+        int cur = 3;  // Custom
+        if (g_settings.fps_target == FPS_AUTO) {
+            if (g_settings.res_mode == RES_Q75 && gpu_caps_selected_is(GPU_ENGINE_METALFX) &&
+                g_settings.antialias == AA_OFF && g_settings.shadow_quality == SHADOW_DEFAULT &&
+                g_settings.ao_quality == AO_SWITCH && g_settings.anisotropy == 4)
+                cur = GPU_TIER_LOW;
+            else if (g_settings.res_mode == RES_DYNAMIC && gpu_caps_selected_is(has_t ? GPU_ENGINE_METALFX_TEMPORAL : GPU_ENGINE_METALFX) &&
+                     g_settings.antialias == (has_t ? AA_OFF : AA_SMAA) && g_settings.shadow_quality == SHADOW_DEFAULT &&
+                     g_settings.ao_quality == AO_SWITCH && g_settings.anisotropy == 8)
+                cur = GPU_TIER_MID;
+            else if (g_settings.res_mode == RES_MATCH && gpu_caps_selected_is(has_t ? GPU_ENGINE_METALFX_AA : GPU_ENGINE_METALFX) &&
+                     g_settings.antialias == (has_t ? AA_OFF : AA_SMAA) && g_settings.shadow_quality == SHADOW_HIGH &&
+                     g_settings.ao_quality == AO_HIGH && g_settings.anisotropy == 16)
+                cur = GPU_TIER_HIGH;
+        }
+        static const char *presets[] = {"Low", "Medium", "High", "Custom"};
+        char d[400];
+        snprintf(d, sizeof d, "Sets resolution, upscaler, anti-aliasing, shadows, ambient occlusion and the frame rate "
+                 "in one go. This Mac's GPU is detected as %s. Low: lightest. High: sharpest. The screen filter and "
+                 "the window are left as they are.",
+                 g_gpu_tier_names[g_gpu_tier]);
+        int nopts = cur == 3 ? 4 : 3;
+        if (opt_choice("Quality preset", &cur, presets, nopts, g_gpu_tier, d, false) && cur < 3)
+            settings_apply_recommended(cur, gpu_caps_best_temporal()), settings_save();
+#else
         static int tier = -1;
         if (tier < 0) tier = g_gpu_tier;
         char d[400];
@@ -419,6 +446,7 @@ static void tab_display(void) {
 #endif
         if (opt_choice("Quality preset", &tier, g_gpu_tier_names, 3, g_gpu_tier, d, false))
             settings_apply_recommended(tier, gpu_caps_best_temporal()), settings_save();
+#endif
     }
     opt_section("Display");
     const char *aspects[] = {"Unlocked", "Original 16:9"};
@@ -510,6 +538,7 @@ static void tab_display(void) {
             if (res_mode[i] == g_settings.res_mode) ri = i;
             if (res_mode[i] == g_default_res_mode) rdef = i;
         }
+        if (native_aa) ri = RES_MATCH_AT;  // show Match display while Native AA forces native resolution
         float sx, sy;
         renderer_get_scale(&sx, &sy);
         char d[400];
@@ -525,12 +554,18 @@ static void tab_display(void) {
     {   // The base upscaler (bilinear, or the OS's own: MetalFX on macOS, AMD FSR 1 on Windows). The optional temporal
         // engines are separate switches below; one stored value, so only one of them is ever on.
 #ifdef __APPLE__
+        bool temporal = gpu_caps_selected_native_aa() ||
+                        (gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) && g_settings.res_mode != RES_MATCH &&
+                         g_settings.res_mode != RES_Q25);
         static const char *ups[] = {"Bilinear", "MetalFX"};
-        const char *ud = "How the image is scaled up to the window when it renders at a lower resolution. MetalFX: Apple's "
-                         "upscaler, sharper. Bilinear: plain and soft.";
+        const char *ud = temporal
+            ? "How the image is scaled up to the window when it renders at a lower resolution. MetalFX Temporal is on "
+              "below; turn it off to choose this one."
+            : "How the image is scaled up to the window when it renders at a lower resolution. MetalFX: Apple's "
+              "spatial upscaler, sharper. Bilinear: plain and soft.";
 #else
-        static const char *ups[] = {"Bilinear", "AMD FSR 1"};
         bool temporal = gpu_caps_selected_temporal();
+        static const char *ups[] = {"Bilinear", "AMD FSR 1"};
         const char *ud = temporal
             ? "How the image is scaled up to the window when it renders at a lower resolution. A temporal upscaler is on "
               "below; turn it off to choose this one."
@@ -538,9 +573,7 @@ static void tab_display(void) {
               "upscaling and sharpening, sharper. Bilinear: plain and soft.";
 #endif
         int ui = gpu_caps_selected_is(GPU_ENGINE_BILINEAR) ? 0 : 1;
-#ifndef __APPLE__
         if (temporal) opt_disable_next();
-#endif
         if (g_settings.res_mode == RES_MATCH) {  // (renders at the window's size: nothing to scale up)
             static char udm[512];
             snprintf(udm, sizeof udm, "%s\n\nNot used at Match display: the game already renders at your display's resolution.", ud);
@@ -550,7 +583,32 @@ static void tab_display(void) {
         if (opt_choice("Upscaler", &ui, ups, 2, g_default_upscaler == (int)gpu_caps_sharp_base() ? 1 : 0, ud))
             g_settings.upscaler = ui == 0 ? UPSCALE_BILINEAR : UPSCALE_SHARP, g_settings.upscaler_auto = false;
     }
-#ifndef __APPLE__
+#ifdef __APPLE__
+    {   // Apple's temporal upscaler (same pattern as AMD FSR / NVIDIA DLSS below)
+        char d[512];
+        bool inactive_res = (g_settings.res_mode == RES_Q25) || (g_settings.res_mode == RES_MATCH && !gpu_caps_selected_native_aa());
+        bool on = gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) && !inactive_res;
+        snprintf(d, sizeof d, "Temporal upscaling with Apple's MetalFX Temporal engine, using depth and camera motion "
+                 "(falls back to spatial on 2D menus).");
+        if (!gpu_caps_available(GPU_ENGINE_METALFX_TEMPORAL)) {
+            size_t l = strlen(d);
+            snprintf(d + l, sizeof d - l, " Unavailable here: %s.", gpu_caps_reason_text(gpu_caps_why(GPU_ENGINE_METALFX_TEMPORAL)));
+            opt_disable_next();
+        } else if (g_settings.res_mode == RES_Q25) {
+            size_t l = strlen(d);
+            snprintf(d + l, sizeof d - l, "\n\nNot used at 25%% (4x exceeds MetalFX Temporal's 3x limit; falls back to MetalFX Spatial).");
+            opt_disable_next();
+        } else if (g_settings.res_mode == RES_MATCH && !gpu_caps_selected_native_aa()) {
+            size_t l = strlen(d);
+            snprintf(d + l, sizeof d - l, "\n\nNot used at Match display: use MetalFX Native AA below for 1:1 temporal AA.");
+            opt_disable_next();
+        }
+        if (opt_toggle("MetalFX Temporal", &on, false, d)) {
+            g_settings.upscaler = on ? UPSCALE_METALFX_TEMPORAL : UPSCALE_SHARP;
+            g_settings.upscaler_auto = false;
+        }
+    }
+#else
     {   // the temporal engines: one switch each (the stored value is one enum, so turning one on turns the others off)
         char d[512];
         bool on = gpu_caps_selected_is(GPU_ENGINE_FSR);
@@ -596,10 +654,37 @@ static void tab_display(void) {
 #endif
     opt_section("Anti-aliasing");
     static const char *aa[] = {"Off", "SMAA"};
-    opt_choice("Anti-aliasing", &g_settings.antialias, aa, 2, AA_OFF,
-               "Smooths jagged edges of the game image before it is scaled to the window. SMAA: finds the edges and "
-               "blends only along them, so textures stay sharp. Most useful at a lower internal resolution.");
-#ifndef __APPLE__
+    {
+        const char *aad = "Smooths jagged edges of the game image before it is scaled to the window. SMAA: finds the edges and "
+                          "blends only along them, so textures stay sharp. Most useful at a lower internal resolution.";
+#ifdef __APPLE__
+        bool temporal_runs = gpu_caps_selected_native_aa() ||
+                             (gpu_caps_selected_is(GPU_ENGINE_METALFX_TEMPORAL) && g_settings.res_mode != RES_MATCH &&
+                              g_settings.res_mode != RES_Q25);
+        if (temporal_runs) {
+            aad = "Skipped while MetalFX Temporal or MetalFX Native AA is on, because temporal AA replaces SMAA.";
+            opt_disable_next();
+        }
+#endif
+        opt_choice("Anti-aliasing", &g_settings.antialias, aa, 2, AA_OFF, aad);
+    }
+#ifdef __APPLE__
+    {   // Native AA: Apple's MetalFX Temporal at the display's size (the Internal resolution row is locked while on)
+        char d[512];
+        bool on = gpu_caps_selected_is(GPU_ENGINE_METALFX_AA);
+        snprintf(d, sizeof d, "Apple's MetalFX Temporal at the display's size: temporal anti-aliasing without scaling the image.");
+        if (!gpu_caps_available(GPU_ENGINE_METALFX_AA)) {
+            size_t l = strlen(d);
+            snprintf(d + l, sizeof d - l, " Unavailable here: %s.", gpu_caps_reason_text(gpu_caps_why(GPU_ENGINE_METALFX_AA)));
+            opt_disable_next();
+        }
+        if (opt_toggle("MetalFX Native AA", &on, false, d)) {
+            g_settings.upscaler = on ? UPSCALE_METALFX_AA : UPSCALE_SHARP;
+            g_settings.upscaler_auto = false;
+            if (on) { g_settings.res_mode = RES_MATCH; g_settings.res_auto = false; }
+        }
+    }
+#else
     {   // Native AA: the temporal engines at the display's size (the Internal resolution row is locked while one is on)
         char d[512];
         bool on = gpu_caps_selected_is(GPU_ENGINE_DLAA);

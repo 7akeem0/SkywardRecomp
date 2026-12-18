@@ -13,12 +13,14 @@
 #define VK_PROBE_WHY GPU_WHY_OTHER_OS
 #define METALFX_AVAILABLE true
 #define METALFX_WHY GPU_WHY_OK
+#define METALFX_TEMPORAL_WHY GPU_WHY_NOT_CHECKED
 #else
 #define VK_FSR1_AVAILABLE true
 #define VK_FSR1_WHY GPU_WHY_OK
 #define VK_PROBE_WHY GPU_WHY_NOT_CHECKED
 #define METALFX_AVAILABLE false
 #define METALFX_WHY GPU_WHY_OTHER_OS
+#define METALFX_TEMPORAL_WHY GPU_WHY_OTHER_OS
 #endif
 
 // The keys mirror the names settings.c saves (tools/test_settings_keys.py freezes them), so the kept-value log names the
@@ -31,6 +33,8 @@ static GpuCapsRow g_rows[] = {
     { GPU_ENGINE_DLSS, "dlss", "NVIDIA DLSS", GPU_PATH_NVIDIA_TEMPORAL, false, true, false, VK_PROBE_WHY },
     { GPU_ENGINE_DLAA, "dlaa", "NVIDIA DLAA", GPU_PATH_NVIDIA_TEMPORAL, true, true, false, VK_PROBE_WHY },
     { GPU_ENGINE_FSR_AA, "fsr_aa", "AMD FSR Native AA", GPU_PATH_AMD_TEMPORAL, true, true, false, VK_PROBE_WHY },
+    { GPU_ENGINE_METALFX_TEMPORAL, "metalfx_temporal", "MetalFX Temporal", GPU_PATH_METAL_TEMPORAL, false, false, false, METALFX_TEMPORAL_WHY },
+    { GPU_ENGINE_METALFX_AA, "metalfx_aa", "MetalFX Native AA", GPU_PATH_METAL_TEMPORAL, true, false, false, METALFX_TEMPORAL_WHY },
     { GPU_ENGINE_FSR_FI, "fsr_fi", "AMD FSR Frame Interpolation", GPU_PATH_NONE, false, true, false, GPU_WHY_NOT_IMPLEMENTED },
     { GPU_ENGINE_DLSS_G, "dlss_g", "NVIDIA DLSS Frame Generation", GPU_PATH_NONE, false, true, false, GPU_WHY_NOT_IMPLEMENTED },
     { GPU_ENGINE_ANTI_LAG2, "anti_lag2", "AMD Radeon Anti-Lag 2", GPU_PATH_NONE, false, true, false, GPU_WHY_NOT_IMPLEMENTED },
@@ -42,6 +46,7 @@ static GpuCapsRow g_rows[] = {
 #undef VK_PROBE_WHY
 #undef METALFX_AVAILABLE
 #undef METALFX_WHY
+#undef METALFX_TEMPORAL_WHY
 
 int gpu_caps_count(void) { return (int)(sizeof g_rows / sizeof g_rows[0]); }
 
@@ -76,7 +81,9 @@ bool gpu_caps_set_available(GpuEngine id, bool available, GpuWhy why) {
 }
 
 int gpu_caps_best_temporal(void) {
-    return gpu_caps_available(GPU_ENGINE_DLSS) ? UPSCALE_DLSS : gpu_caps_available(GPU_ENGINE_FSR) ? UPSCALE_FSR : -1;
+    return gpu_caps_available(GPU_ENGINE_DLSS) ? UPSCALE_DLSS
+         : gpu_caps_available(GPU_ENGINE_FSR) ? UPSCALE_FSR
+         : gpu_caps_available(GPU_ENGINE_METALFX_TEMPORAL) ? UPSCALE_METALFX_TEMPORAL : -1;
 }
 
 const char *gpu_caps_name(GpuEngine id) {
@@ -92,7 +99,11 @@ const char *gpu_caps_key(GpuEngine id) {
 const char *gpu_caps_reason_text(GpuWhy why) {
     switch (why) {
     case GPU_WHY_OK:              return "available";
+#ifdef __APPLE__
+    case GPU_WHY_SWITCH_OFF:      return "turned off by the LARECOMP_MTL_TEMPORAL switch";
+#else
     case GPU_WHY_SWITCH_OFF:      return "turned off by the LARECOMP_VK_* switch";
+#endif
     case GPU_WHY_NO_RUNTIME:      return "the engine's runtime files were not found beside the game";
     case GPU_WHY_NOT_BUILT:       return "this build does not include the engine";
     case GPU_WHY_NEEDS_GPU:       return "the GPU does not support the engine";
@@ -165,7 +176,7 @@ bool gpu_caps_selected_native_aa(void) {
 
 bool gpu_caps_selected_temporal(void) {
     GpuPath path = gpu_caps_selected_path();
-    return path == GPU_PATH_AMD_TEMPORAL || path == GPU_PATH_NVIDIA_TEMPORAL;
+    return path == GPU_PATH_AMD_TEMPORAL || path == GPU_PATH_NVIDIA_TEMPORAL || path == GPU_PATH_METAL_TEMPORAL;
 }
 
 GpuEngine gpu_caps_sharp_base(void) { return (GpuEngine)UPSCALE_SHARP; }

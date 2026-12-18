@@ -20,8 +20,8 @@ static int fails;
 // Every engine the table must hold, in order: the stored UPSCALE_* values, then the planned ones. XeSS is deferred.
 static const GpuEngine g_want[] = {
     GPU_ENGINE_BILINEAR, GPU_ENGINE_METALFX, GPU_ENGINE_FSR1, GPU_ENGINE_FSR, GPU_ENGINE_DLSS,
-    GPU_ENGINE_DLAA, GPU_ENGINE_FSR_AA, GPU_ENGINE_FSR_FI, GPU_ENGINE_DLSS_G, GPU_ENGINE_ANTI_LAG2,
-    GPU_ENGINE_REFLEX,
+    GPU_ENGINE_DLAA, GPU_ENGINE_FSR_AA, GPU_ENGINE_METALFX_TEMPORAL, GPU_ENGINE_METALFX_AA,
+    GPU_ENGINE_FSR_FI, GPU_ENGINE_DLSS_G, GPU_ENGINE_ANTI_LAG2, GPU_ENGINE_REFLEX,
 };
 
 // The whole-table check, taking the rows explicitly: the QA switch below hands in a broken copy of the real table, so
@@ -169,8 +169,8 @@ int main(void) {
     // device to run it. A saved engine that cannot run keeps its id and answers GPU_PATH_NONE: nothing runs, nothing
     // is rewritten (the renderer takes the plain path and the log says the value was kept).
     memset(&g_settings, 0, sizeof g_settings);
-    static const char *const keys[] = {"bilinear", "metalfx", "fsr1", "fsr", "dlss", "dlaa", "fsr_aa"};
-    for (int e = UPSCALE_BILINEAR; e <= UPSCALE_FSR_AA; e++) CHECK(!strcmp(gpu_caps_key(E(e)), keys[e]));
+    static const char *const keys[] = {"bilinear", "metalfx", "fsr1", "fsr", "dlss", "dlaa", "fsr_aa", "metalfx_temporal", "metalfx_aa"};
+    for (int e = UPSCALE_BILINEAR; e <= UPSCALE_METALFX_AA; e++) CHECK(!strcmp(gpu_caps_key(E(e)), keys[e]));
     g_settings.upscaler = E(UPSCALE_BILINEAR);
     CHECK(gpu_caps_selected_is(GPU_ENGINE_BILINEAR));
     CHECK(gpu_caps_selected_path() == GPU_PATH_NONE);

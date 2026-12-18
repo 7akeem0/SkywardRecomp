@@ -157,7 +157,7 @@ void settings_resolve_defaults(bool integrated) {
     if (g_settings.upscaler_auto) g_settings.upscaler = g_default_upscaler;
     if (g_settings.res_auto) g_settings.res_mode = g_default_res_mode;
     LOG("[settings] %s GPU: upscaler %s (%s), resolution %s (%s), anti-aliasing %s\n", integrated ? "integrated" : "discrete / other",
-        g_settings.upscaler == UPSCALE_BILINEAR ? "bilinear" : g_settings.upscaler == UPSCALE_FSR1 ? "fsr1" : g_settings.upscaler == UPSCALE_FSR ? "fsr" : g_settings.upscaler == UPSCALE_FSR_AA ? "fsr_aa" : g_settings.upscaler == UPSCALE_DLSS ? "dlss" : g_settings.upscaler == UPSCALE_DLAA ? "dlaa" : "metalfx",
+        g_settings.upscaler == UPSCALE_BILINEAR ? "bilinear" : g_settings.upscaler == UPSCALE_FSR1 ? "fsr1" : g_settings.upscaler == UPSCALE_FSR ? "fsr" : g_settings.upscaler == UPSCALE_FSR_AA ? "fsr_aa" : g_settings.upscaler == UPSCALE_DLSS ? "dlss" : g_settings.upscaler == UPSCALE_DLAA ? "dlaa" : g_settings.upscaler == UPSCALE_METALFX_TEMPORAL ? "metalfx_temporal" : g_settings.upscaler == UPSCALE_METALFX_AA ? "metalfx_aa" : "metalfx",
         g_settings.upscaler_auto ? "default" : "chosen", res_name(g_settings.res_mode), g_settings.res_auto ? "default" : "chosen",
         g_settings.antialias == AA_SMAA ? "smaa" : "off");
 }
@@ -174,6 +174,30 @@ void settings_set_gpu(const char *name, bool integrated, unsigned long long vram
 
 void settings_apply_recommended(int t, int best_temporal) {
     Settings *s = &g_settings;
+#ifdef __APPLE__
+    // macOS / Apple Silicon presets: Low = 75% + MetalFX Spatial, Medium = 1x + MetalFX Temporal,
+    // High = MetalFX Native AA (1:1 Match display) + High shadows/AO. Always 60 fps (no Vulkan Frame Gen).
+    bool has_temporal = best_temporal >= 0;
+    if (t == GPU_TIER_LOW) {
+        s->res_auto = false; s->res_mode = RES_Q75;
+        s->upscaler_auto = false; s->upscaler = UPSCALE_METALFX;
+        s->antialias = AA_OFF;
+    } else if (t == GPU_TIER_MID) {
+        s->res_auto = false; s->res_mode = RES_DYNAMIC;
+        s->upscaler_auto = false; s->upscaler = has_temporal ? UPSCALE_METALFX_TEMPORAL : UPSCALE_METALFX;
+        s->antialias = has_temporal ? AA_OFF : AA_SMAA;
+    } else {
+        s->res_auto = false; s->res_mode = RES_MATCH;
+        s->upscaler_auto = false; s->upscaler = has_temporal ? UPSCALE_METALFX_AA : UPSCALE_METALFX;
+        s->antialias = has_temporal ? AA_OFF : AA_SMAA;
+    }
+    s->shadow_quality = t == GPU_TIER_HIGH ? SHADOW_HIGH : SHADOW_DEFAULT;
+    s->ao_quality = t == GPU_TIER_HIGH ? AO_HIGH : AO_SWITCH;
+    s->anisotropy = t == GPU_TIER_LOW ? 4 : t == GPU_TIER_MID ? 8 : 16;
+    s->fps_target = FPS_AUTO;
+    s->framegen = FRAMEGEN_OFF;
+    return;
+#endif
     bool temporal = t == GPU_TIER_HIGH && best_temporal >= 0;  // (the best engine this GPU runs: FSR 4 / 3.1 or DLSS)
     // FSR's Native AA is the same engine at the display's size: FSR 4 where the GPU runs it (RDNA 4), else 3.1. DLSS
     // keeps its scaling mode: DLAA's full-size pass would eat the frame budget a 120 fps target leaves.
@@ -210,7 +234,8 @@ void settings_resolve_temporal_default(int best_temporal) {
     int engine = best_temporal == UPSCALE_FSR ? UPSCALE_FSR_AA : best_temporal;
     if (g_settings.upscaler == engine) return;
     g_settings.upscaler = engine;
-    LOG("[settings] upscaler auto: %s (the best temporal engine this GPU runs)\n", engine == UPSCALE_DLSS ? "DLSS" : "FSR Native AA");
+    LOG("[settings] upscaler auto: %s (the best temporal engine this GPU runs)\n",
+        engine == UPSCALE_DLSS ? "DLSS" : engine == UPSCALE_METALFX_TEMPORAL ? "MetalFX Temporal" : "FSR Native AA");
 }
 
 static Settings g_defaults;  // g_settings as built, before the file: what the menu's "Reset this page" goes back to
@@ -351,7 +376,9 @@ void settings_load(void) {
             if (!g_settings.upscaler_auto) g_settings.upscaler = !strcmp(val, "bilinear") ? UPSCALE_BILINEAR
                 : !strcmp(val, "fsr") ? UPSCALE_FSR : !strcmp(val, "fsr1") ? UPSCALE_FSR1
                 : !strcmp(val, "dlss") ? UPSCALE_DLSS : !strcmp(val, "dlaa") ? UPSCALE_DLAA
-                : !strcmp(val, "fsr_aa") ? UPSCALE_FSR_AA : UPSCALE_SHARP;
+                : !strcmp(val, "fsr_aa") ? UPSCALE_FSR_AA
+                : !strcmp(val, "metalfx_temporal") ? UPSCALE_METALFX_TEMPORAL
+                : !strcmp(val, "metalfx_aa") ? UPSCALE_METALFX_AA : UPSCALE_SHARP;
             else g_settings.upscaler = g_default_upscaler;
         }
         else if (!strcmp(key, "antialias")) g_settings.antialias = !strcmp(val, "off") ? AA_OFF : AA_SMAA;  // ("fxaa": SMAA now)
@@ -508,7 +535,9 @@ void settings_save(void) {
     fprintf(f, "upscaler = %s\n", g_settings.upscaler_auto ? "auto" : g_settings.upscaler == UPSCALE_METALFX ? "metalfx" :
                                    g_settings.upscaler == UPSCALE_FSR1 ? "fsr1" : g_settings.upscaler == UPSCALE_FSR ? "fsr" :
                                    g_settings.upscaler == UPSCALE_DLSS ? "dlss" : g_settings.upscaler == UPSCALE_DLAA ? "dlaa" :
-                                   g_settings.upscaler == UPSCALE_FSR_AA ? "fsr_aa" : "bilinear");
+                                   g_settings.upscaler == UPSCALE_FSR_AA ? "fsr_aa" :
+                                   g_settings.upscaler == UPSCALE_METALFX_TEMPORAL ? "metalfx_temporal" :
+                                   g_settings.upscaler == UPSCALE_METALFX_AA ? "metalfx_aa" : "bilinear");
     fprintf(f, "antialias = %s\n", g_settings.antialias == AA_SMAA ? "smaa" : "off");
     fprintf(f, "sharpen = %d\n", g_settings.sharpen);
     fprintf(f, "shadows = %s\n", g_settings.shadow_quality == SHADOW_HIGH ? "high" : "default");

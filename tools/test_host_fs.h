@@ -40,12 +40,14 @@ static ssize_t test_write(int fd, const void *p, size_t n, off_t off) {
 #include "../runtime/services/fs.c"
 #undef pwrite
 #undef fsync
+Settings g_settings;
 const char *g_romfs_dir;
 int rt_romfs_files;
 uint64_t rt_romfs_bytes;
 int rt_romfs_missing;
 bool romfs_layout(const char *p, RomfsLayout *l, char *why, size_t n) { abort(); }
-const char *rt_data_root(void) { return "no-data-root"; }  // (no mods folder: the game's own files only)
+static const char *test_root = "no-data-root";
+const char *rt_data_root(void) { return test_root; }  // (no mods folder: the game's own files only)
 bool mods_name_disabled(const char *name) { return name && !strncmp(name, "off_", 4); }
 void rt_fatal_msg(const char *fmt, ...) { abort(); }
 void rt_fatal_trace(void) { abort(); }

@@ -74,7 +74,7 @@ GENFLAGS := -O2 -fwrapv -ffp-contract=off -fno-sanitize=undefined -fno-strict-al
 # true. No comment after the value: make keeps the spaces before it)
 GEN_SRC  := $(strip $(wildcard $(GEN)/main/*.c) $(wildcard $(GEN)/sdk/*.c) $(wildcard $(GEN)/subsdk0/*.c) $(wildcard $(GEN)/subsdk1/*.c))  # SkywardRecomp: SS HD has four code modules (LAS had two)
 GEN_OBJ  := $(patsubst %.c,$(B)/obj/%.o,$(patsubst $(GEN)/%,%,$(GEN_SRC))) $(B)/obj/tools/gamelib_entry.o
-RT_SRC   := $(wildcard runtime/*.c runtime/*.cpp) $(wildcard runtime/hle/*.c) $(wildcard runtime/services/*.c) \
+RT_SRC   := $(wildcard runtime/*.c runtime/*.cpp) $(wildcard runtime/hle/*.c runtime/hle/*.cpp) $(wildcard runtime/services/*.c) \
             $(wildcard runtime/mods/*.c) $(wildcard runtime/nvn/*.c) $(wildcard runtime/nvn/maxwell/*.c) \
             runtime/platform/$(PLATFORM).c $(if $(filter windows linux,$(PLATFORM)),$(wildcard runtime/renhdrum/*.c))
 # ReShade FX (third_party/reshade_fx, BSD-3-Clause): the vendored parser, preprocessor and SPIR-V generator has its own
@@ -317,6 +317,7 @@ TRANSLATOR_ID := $(shell cat $(TRANSLATOR_SRCS) | (shasum -a 256 2>/dev/null || 
 $(B)/rt/nvn/shader_prep.o: $(TRANSLATOR_SRCS)
 $(B)/rt/nvn/shader_prep.o: RTFLAGS += -DSHADER_TRANSLATOR_ID='"$(TRANSLATOR_ID)"'
 
+$(B)/rt/hle/arabic.o: runtime/hle/rtl_core.h runtime/hle/arabic_tables.inc
 $(B)/rt/%.o: runtime/%.cpp $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(OSFLAGS) -c $< -o $@

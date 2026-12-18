@@ -84,6 +84,19 @@ Start here: [docs/SETUP.md](docs/SETUP.md) (requirements, game files, prod.keys,
 
 See [Saving and transferring data](docs/saves.md) for backups and emulator save transfers.
 
+## Arabic language packs
+
+Choose **General → Language → Arabic (language pack)** and restart after installing a compatible pack.
+It uses US English as the base. With no pack installed or with `LARECOMP_NO_MODS` set, the game falls back to English.
+The launcher and settings remain in English.
+
+Pack builders should place whole replacement files under `languages/ar/romfs/` in the data folder, using exact
+RomFS paths, including the required `US/Font/en_US/normal_00.brfnt`. Remove `languages/ar/ready` before updating
+and create this marker file last. These files take priority over ordinary mods.
+Use logical UTF-16 text with the original message tags and supply BRFNT fonts covering Arabic
+presentation forms, including separate lam and alef. Build replacements locally from the player's own files.
+Keep all game data out of this repository.
+
 ## Settings menu
 
 F1 opens it in the game; the start screen has the same pages, except Cheats. A greyed row says what it needs, for example "Needs Mouse combat". A **Restart** tag marks a setting that applies on the next launch. **Reset this page** at the bottom of Video, Audio, Controls and Cheats puts that page back to its defaults after a second press; window state (Fullscreen, monitor, aspect), key bindings and your stick and gyro calibration stay. **Cheats** turns on the optional cheats; each row says what it does.

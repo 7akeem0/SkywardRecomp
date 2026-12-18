@@ -9,11 +9,11 @@
 #include "../settings.h"
 #include "ss_cheats.h"
 
-// SS has no hook sites yet (tools/patches.py HOOKS is empty): a new one gets its own name in the patch table and a
-// case here.
+extern bool g_arabic_active;
+int arabic_hook(Cpu *c, uint64_t site);
+
 int rt_hook(Cpu *c, uint64_t site) {
-    (void)c, (void)site;
-    return 0;
+    return g_arabic_active ? arabic_hook(c, site) : 0;
 }
 
 // tools/patches.py's SS HD cheat sites: each keeps its own instruction when the menu's setting is off.

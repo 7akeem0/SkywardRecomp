@@ -42,6 +42,10 @@ SS_NAMES = {'FRAME_CTRL_INTERVAL_SITE', 'FRAME_TIMESTEP', 'G3D_CULL_ASPECT_SITE'
             'SS_RAM_STAMINA', 'SS_RAM_SHIELD_SLOT', 'SS_RAM_LOFTWING_A', 'SS_RAM_LOFTWING_B', 'SS_RAM_MOONJUMP_Y',
             'SS_RAM_SKYWARD_A', 'SS_RAM_SKYWARD_B', 'SS_RAM_SKYWARD_C', 'SOUND_LIST_WALK_1', 'SOUND_LIST_WALK_2',
             'SOUND_LIST_WALK_3', 'SOUND_LIST_WALK_4', 'SOUND_LIST_WALK_5', 'NPC_SOUND_INFO_APPEND_SITE', 'GAME_SCENE_PTR'}  # the names of the table: each has a verified SS value; a name is added with its feature
+SS_NAMES.update({'AR_READER', 'AR_TAG', 'AR_GLYPH', 'AR_PRINT_IMPL', 'AR_CHAR_PRINT', 'AR_SUBMIT',
+                 'AR_QUAD_COUNT', 'AR_BUTTON_MANAGER', 'AR_MODE', 'AR_SCALE', 'AR_VECTOR'})
+for group, count in [('ALIGN', 27), ('PRINT', 9), ('FLUSH', 8)]:
+    SS_NAMES.update(f'AR_{group}{i}' for i in range(1, count + 1))
 assert list(VERSIONS)[0] == 'v1_0_0'
 tables = {}
 for key in VERSIONS:
@@ -86,13 +90,13 @@ walks = [(patch_values[f'SOUND_LIST_WALK_{k}'], node, sent, nxt)  # (and the fiv
          for k, (node, sent, nxt) in enumerate(((21, 20, 0x1c), (21, 20, 0x1c), (22, 21, 0x1c), (22, 20, 0x20),
                                                 (21, 20, 0x30)), 1)]
 assert [w[1:] for w in walks] == [w[1:] for w in patches.SOUND_LIST_WALKS]
-assert frame_ctrl and g3d_cull and actor_cull and all(w[0] for w in walks) and not patches.HOOKS and \
+assert frame_ctrl and g3d_cull and actor_cull and all(w[0] for w in walks) and len(patches.HOOKS) == 50 and \
     set(patches.PATCHES) == {frame_ctrl, frame_ctrl + 0x64, frame_ctrl + 0x88, g3d_cull, actor_cull,
                              *(w[0] for w in walks), *(w[0] + w[3] for w in walks), patch_values['NPC_SOUND_INFO_APPEND_SITE'],
                              patch_values['SS_INVINCIBLE_SITE'], patch_values['SS_MOVE_SPEED_SITE'],
                              patch_values['SS_RUN_SPEED_SITE'], patch_values['SS_BEETLE_TIME_SITE'],
                              patch_values['SS_HIT_RANGE_SITE'], patch_values['SS_GAME_SPEED_SITE']}, \
-    'SS patches only its frame controller, culling aspects, the sound list walks and cheat sites (tools/patches.py clears LA\'s patches and hooks)'
+    'Unexpected text hooks or gameplay patches'
 # the sound list walk patches: each checks its own registers (the head select's node and sentinel, the next load's
 # node, the cmp after it) and hands them to runtime/hle/sound_list.c; another walk's registers are refused
 for _site, _node, _sent, _nxt in walks:
@@ -383,7 +387,7 @@ for g in args.game:
 if games:
     # every RomFS file is one of its version's, every one of them there
     for key, folder in games.items():
-        files = romfs_files.romfs_files(folder/'romfs')
+        files = romfs_files.romfs_files(folder/'index.json')
         out, missing = romfs_check(VERSIONS[key][1], sorted(files.items()), folder)
         copies = [line for line in out if line.startswith('copy ')]
         assert out == copies and not missing, (key, out[:20], missing)
@@ -400,6 +404,8 @@ if games:
             fn(gen, site)  # (each one asserts the instruction it replaces)
         for site, (word, targets, what) in p.HOOKS.items():
             assert struct.unpack_from('<I', n.image, site - MAIN_BASE)[0] == word, f'{key}: hook {site:#x} ({what})'
+        reader = ADDRESS.AR_READER - MAIN_BASE
+        assert struct.unpack_from('<I', n.image, reader + 16)[0] == 0xd65f03c0  # ret
         print(f'{key}: {len(p.PATCHES)} patch checks and {len(p.HOOKS)} hook words pass on {folder}')
     select_version('v1_0_0')
     patches = importlib.reload(patches)

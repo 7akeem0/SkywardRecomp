@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as directory:
     gate_exe = exe if sys.platform == 'darwin' else build('settings-test-macos', ['-D__APPLE__'])
     cases = [(setting, {}, code) for setting, code in
              [('zh-CN', 'zh-Hans'), ('zh-TW', 'zh-Hant'), ('zh-Hans', 'zh-Hans'),
-              ('zh-Hant', 'zh-Hant'), ('en-US', 'en-US'), ('ja', 'ja'), ('unknown', 'en-US')]]
+              ('zh-Hant', 'zh-Hant'), ('en-US', 'en-US'), ('ja', 'ja'), ('ar', 'en-US'), ('unknown', 'en-US')]]
     if sys.platform.startswith('linux'):
         for locale in ['zh_CN.UTF-8', 'zh_SG.UTF-8', 'zh-Hans', 'zh-Hans-HK', 'zh_Hans_CN', 'zh']:
             cases.append(('auto', {'LC_ALL': locale}, 'zh-Hans'))
@@ -177,7 +177,7 @@ with tempfile.TemporaryDirectory() as directory:
             env.update(locale)
             subprocess.run([str(exe), code], env=env, check=True, capture_output=True)
             saved = ini.read_text()
-            expected = 'auto' if setting in ['auto', 'unknown'] else code
+            expected = {'auto': 'auto', 'unknown': 'auto', 'ar': 'ar'}.get(setting, code)
             assert f'language = {expected}\n' in saved
             assert 'rando_' not in saved, saved
             count += 1

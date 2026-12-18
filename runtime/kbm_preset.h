@@ -23,5 +23,5 @@ static const int16_t k_kbm_key[BIND_KEY_COUNT] = {
     [BIND_UP] = SDL_SCANCODE_1,          // d-pad up
     [BIND_RIGHT] = SDL_SCANCODE_2,       // d-pad right
     [BIND_DOWN] = SDL_SCANCODE_3,        // d-pad down
-    [BIND_LEFT] = SCL_SCANCODE_4,        // d-pad left
+    [BIND_LEFT] = SDL_SCANCODE_4,        // d-pad left
 };
